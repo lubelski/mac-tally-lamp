@@ -6,13 +6,12 @@ A tally lamp for a Mac that agents share. Agents, scripts, and the person at the
 
 - The app keeps a list of resources. Screen, Sound, Browser, Pixel phone, and E-reader are written on first run, and the person at the Mac edits the list.
 - An agent asks for a resource through MCP before it uses it, and gives it back when it is done. When someone else holds it, the agent waits in line. A script does the same with `mac-tally-lamp-ctl`.
-- Each resource has a Do Not Disturb switch for the person at the Mac. On while the resource is free, they hold it. On while an agent holds it, the agent is asked to finish and the person is next in line, and they can take it at once.
+- A dot in the menu bar takes the colour of the loudest resource an agent holds: red, then orange, then white. It is a small hollow ring while no agent holds anything.
+- Clicking it opens a panel with one line per resource, saying who has it, and a Do Not Disturb switch for the person at the Mac. On while the resource is free, they hold it. On while an agent holds it, the agent is asked to finish and the person is next in line, and Take now takes it at once.
 
 It is cooperative. It tells agents whose turn it is, and nothing stops an agent that does not ask.
 
-The views are being rebuilt for the list. Until then, the menu, the lamp, and Settings show only the screen.
-
-<img src="docs/lamp.png" width="460" alt="The lamp: a red light, and acme-web (wt-02) on screen to check that the Settings window draws, for 4 minutes, with 2 waiting">
+<img src="docs/panel.png" width="320" alt="The panel: Screen held by acme-web (wt-02) for 4 minutes with docs-site waiting, Browser held by docs-site, Pixel phone held by phone-sync, Sound and E-reader free, each with its Do Not Disturb switch off">
 
 ## Connecting an agent
 
@@ -47,7 +46,8 @@ mac-tally-lamp-ctl status
 ## Running it
 
 - `scripts/bundle.sh --install` builds the app, moves it to `~/Applications`, and launches it. An agent's MCP server also starts the app in the background if it is not running.
-- The menu bar icon is a bulb while the screen is free, a lit bulb while an agent has it, and a person while you have it, with the number waiting beside it. Its menu shows who has the screen and who waits. Claim the Screen and Release the Screen turn the screen's Do Not Disturb on and off, and Take the Screen takes it at once.
+- The menu bar dot never changes width. A ring with a stroke through it means agents cannot reach the app, because its socket failed.
+- Settings, Resources edits the list: each row's name, colour, and hold limit in place, and every field, including the short name agents pass and the line that tells them what it covers, in the sheet behind Edit…. The add menu makes a new resource or adds back one of the five defaults. Settings, General has Do Not Disturb for every resource, which turns every switch on and, when turned off, puts each back as it was.
 - While others wait, an agent keeps a resource for its hold limit after it last asked, then the next in line gets it. The screen, sound, and browser have 10 minutes, and the phone and e-reader have no limit. With nobody waiting, an agent keeps it until it lets go.
 - The app keeps the list of resources with its preferences, and its socket, which the MCP servers and the command connect to, in `~/Library/Application Support/mac-tally-lamp/`. Who holds what lives in memory, so quitting the app clears it.
 
@@ -55,13 +55,15 @@ mac-tally-lamp-ctl status
 
 - `swift build` and `swift test` build the code and run the tests. The socket tests listen in the temporary folder, never the real one.
 - Run only the bundle, not `swift run`. The bundle has the `Info.plist` that keeps the app out of the Dock, and the MCP server and the command next to the app. `scripts/bundle.sh` without flags builds `build/mac-tally-lamp.app` and launches nothing.
-- `scripts/render-previews.sh` draws the lamp and every Settings section to `build/previews` without opening a window. Pass another folder to draw there.
+- `scripts/render-previews.sh` draws the menu bar dot in each state, the panel in each state, every Settings section, the Agents tabs, and the edit sheet to `build/previews`, light and dark, without opening a window. Pass another folder to draw there. The panel and the sheet live in windows the system makes, which cannot be drawn offscreen, so their content views are drawn alone. Offscreen windows are never key, so a switch that is on draws grey, not in the accent colour.
+- To render `main` for before pictures, add a detached worktree at `origin/main` and run its script with this worktree's `build/previews-before` as the folder, then remove that worktree.
 - `scripts/render-icon.sh` redraws the icon from `AppIconDrawing.swift`. `scripts/render-icon.sh 2` draws the other design.
 - Where things live:
   - `Sources/MacTallyLampCore`: `Resource.swift` is the list and its five defaults. `ResourceClaims.swift` holds every rule: holders, lines, lapses, and Do Not Disturb. `LampService.swift` runs them on the main actor and answers the socket. `LampWire.swift` is the message format. `Preferences.swift` stores the list.
   - `Sources/MacTallyLampMCP`: `MCPServer.swift` is the four tools and the server's instructions. `ResourceWords.swift` is every sentence an agent reads, with tests in `Tests/MacTallyLampMCPTests`.
   - `Sources/MacTallyLampCtl` and `Sources/mac-tally-lamp-ctl`: the command's arguments, and holding a resource around a child process.
-  - `Sources/mac-tally-lamp`: the menu bar item, the lamp, Settings, and the preview renderer.
+  - `Sources/MacTallyLampCore/PanelText.swift`: the panel's status lines, the session roles in Settings, and which mark the menu bar shows, with tests.
+  - `Sources/mac-tally-lamp`: `MenuBarDot.swift` draws the item, `ResourcePanel.swift` is the panel, `SettingsWindow.swift` and `ResourcesSettings.swift` are Settings, and `PreviewRenderer.swift` draws them all offscreen.
 - A debug `mac-tally-lamp-ctl` from `swift build` sits outside a bundle, so it cannot start the app. With `--data-folder` pointing at an empty folder, it shows its errors and exit codes without touching anything.
 - [AGENTS.md](AGENTS.md) has the rules for changing this repo, and [planning/](planning/decided.md) records what is decided and what is open.
 
