@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds mac-tally-lamp.app into ./build, with the MCP helper agents start,
-# mac-tally-lamp-mcp, next to the app in Contents/MacOS. Pass --install to move it to
-# ~/Applications and launch it.
+# mac-tally-lamp-mcp, and the command for scripts, mac-tally-lamp-ctl, next to the app in
+# Contents/MacOS. Pass --install to move it to ~/Applications and launch it.
 #
 # Environment, all optional:
 #   MAC_TALLY_LAMP_VERSION           The version to show, such as 1.2.0. Defaults to the latest
@@ -26,8 +26,10 @@ APP="build/mac-tally-lamp.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/mac-tally-lamp"
-# The MCP helper. It has no UI, so it needs no SDK stamp, but it is signed below like the app.
+# The MCP helper and the command. They have no UI, so they need no SDK stamp, but they are
+# signed below like the app.
 cp "$BIN_DIR/mac-tally-lamp-mcp" "$APP/Contents/MacOS/mac-tally-lamp-mcp"
+cp "$BIN_DIR/mac-tally-lamp-ctl" "$APP/Contents/MacOS/mac-tally-lamp-ctl"
 
 # Sparkle, the updater. SwiftPM builds it next to the binary but does not know about app
 # bundles, so copy it in and tell the binary where to find it.
@@ -141,9 +143,10 @@ SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
 "${SIGN[@]}" "$SPARKLE/Versions/B/Autoupdate"
 "${SIGN[@]}" "$SPARKLE/Versions/B/Updater.app"
 "${SIGN[@]}" "$SPARKLE"
-# The MCP helper, then the app around it. The app asks for no protected resources, so it has
-# no entitlements file.
+# The MCP helper and the command, then the app around them. The app asks for no protected
+# resources, so it has no entitlements file.
 "${SIGN[@]}" --identifier dev.lubelski.mac-tally-lamp.mcp "$APP/Contents/MacOS/mac-tally-lamp-mcp"
+"${SIGN[@]}" --identifier dev.lubelski.mac-tally-lamp.ctl "$APP/Contents/MacOS/mac-tally-lamp-ctl"
 "${SIGN[@]}" "$APP"
 codesign --verify --deep --strict "$APP"
 if [[ "$IDENTITY" == "-" ]]; then

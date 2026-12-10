@@ -25,7 +25,7 @@ final class LampPanelController {
     /// Shows or hides the lamp to match who has the screen.
     func update() {
         guard let service else { return }
-        if service.claims.holdingSession != nil {
+        if service.claims.turn(Resource.screenKey).holdingSession != nil {
             show(service)
         } else {
             panel?.orderOut(nil)
@@ -83,8 +83,10 @@ struct LampView: View {
 
     var body: some View {
         Ticking { now in
-            LampCard(status: service.claims.status(for: nil), now: now) {
-                service.claimForOperator()
+            if let status = service.claims.status(of: Resource.screenKey, for: nil) {
+                LampCard(status: status, now: now) {
+                    service.takeNow(Resource.screenKey)
+                }
             }
         }
     }

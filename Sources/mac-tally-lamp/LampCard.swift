@@ -6,7 +6,7 @@ import SwiftUI
 struct LampCard: View {
     static let width: CGFloat = 420
 
-    let status: ScreenStatus
+    let status: ResourceStatus
     let now: Date
     var takeScreen: () -> Void
     @Environment(\.isRenderingPreview) private var rendering
