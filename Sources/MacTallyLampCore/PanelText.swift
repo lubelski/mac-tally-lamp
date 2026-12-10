@@ -1,0 +1,109 @@
+import Foundation
+
+/// The words the person at the Mac reads in the menu panel and Settings, kept apart from the
+/// views so they can be tested.
+public enum PanelText {
+    /// The line under a resource's name in the panel:
+    /// - "Free"
+    /// - "acme-web (wt-02) · 4 min · docs-site is waiting"
+    /// - "Do Not Disturb since 2:02 PM"
+    /// - "Asked acme-web (wt-02) to finish · 20 s ago"
+    public static func statusLine(_ status: ResourceStatus, now: Date, timeFormat: Date.FormatStyle = .init(date: .omitted, time: .shortened)) -> String {
+        // The person at the Mac, when they wait first, is not counted among "waiting": the
+        // line says so in its own words.
+        let agentsWaiting = status.waiting.filter { !$0.isOperator }
+        guard let holder = status.holder else { return "Free" }
+        var parts: [String]
+        if holder.isOperator {
+            parts = ["Do Not Disturb since \(holder.since.formatted(timeFormat))"]
+        } else if holder.isAskedToFinish, let asked = status.waiting.first(where: \.isOperator)?.since {
+            parts = ["Asked \(holder.name) to finish", "\(TimeFormat.duration(now.timeIntervalSince(asked))) ago"]
+        } else {
+            parts = [holder.name, TimeFormat.duration(now.timeIntervalSince(holder.since))]
+        }
+        switch agentsWaiting.count {
+        case 0: break
+        case 1: parts.append("\(agentsWaiting[0].name) is waiting")
+        case let count: parts.append("\(count) waiting")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// What a connected session holds and waits for, by the names people see:
+    /// "Has Screen, Browser · waiting for Sound", or "Connected".
+    public static func sessionRole(holds: [String], waitsFor: [String]) -> String {
+        var parts: [String] = []
+        if !holds.isEmpty { parts.append("Has \(holds.joined(separator: ", "))") }
+        if !waitsFor.isEmpty { parts.append("waiting for \(waitsFor.joined(separator: ", "))") }
+        guard let first = parts.first else { return "Connected" }
+        parts[0] = first.prefix(1).uppercased() + first.dropFirst()
+        return parts.joined(separator: " · ")
+    }
+
+    /// "10 minutes", "1 minute", or "No limit", for how long an agent keeps a resource.
+    public static func holdLimit(_ minutes: Int?) -> String {
+        guard let minutes else { return "No limit" }
+        return minutes == 1 ? "1 minute" : "\(minutes) minutes"
+    }
+}
+
+extension Resource {
+    /// The hold limits Settings offers, in minutes. Nil is no limit.
+    public static let holdLimitChoices: [Int?] = [5, 10, 15, 30, 60, nil]
+
+    /// A short name made from the name people see: "Pixel phone" is `pixel-phone`.
+    public static func suggestedKey(for name: String) -> String {
+        let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+        var key = ""
+        for character in folded {
+            if ("a"..."z").contains(character) || ("0"..."9").contains(character) {
+                key.append(character)
+            } else if !key.isEmpty, key.last != "-" {
+                key.append("-")
+            }
+        }
+        while key.hasSuffix("-") { key.removeLast() }
+        return key
+    }
+
+    /// Why this resource cannot be saved into `list` in place of the one whose short name was
+    /// `replacing`, or nil when it can.
+    public func problem(in list: [Resource], replacing: String?) -> String? {
+        if name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Give it a name." }
+        if !Resource.isValidKey(key) {
+            return "The short name takes lower-case letters and digits, with hyphens between words."
+        }
+        if key != replacing, list.contains(where: { $0.key == key }) {
+            return "Another resource already has the short name \(key)."
+        }
+        return nil
+    }
+}
+
+/// What the menu bar item shows: one dot, the same size in every state.
+public enum MenuBarMark: Equatable, Sendable {
+    /// No agent holds anything: a small hollow ring. What the person holds does not count.
+    case nothingHeld
+    /// An agent holds something: a dot in the loudest colour among what agents hold.
+    case held(ResourceLook)
+    /// Agents cannot reach the app, because its socket failed.
+    case unreachable
+
+    public init(_ claims: ResourceClaims, socketFailed: Bool) {
+        if socketFailed {
+            self = .unreachable
+        } else if let look = claims.loudestAgentHold {
+            self = .held(look)
+        } else {
+            self = .nothingHeld
+        }
+    }
+
+    /// What VoiceOver and the tooltip say: "Tally Lamp: agents hold Screen, Browser".
+    public static func description(_ claims: ResourceClaims, socketFailed: Bool) -> String {
+        if socketFailed { return "Tally Lamp: agents cannot reach it" }
+        let held = claims.resources.filter { claims.turn($0.key).holdingSession != nil }.map(\.name)
+        if held.isEmpty { return "Tally Lamp: no agent holds anything" }
+        return "Tally Lamp: agents hold \(held.joined(separator: ", "))"
+    }
+}

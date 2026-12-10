@@ -9,6 +9,7 @@ import SwiftUI
 /// Experiments, with its view in `SettingsRootView.detail`.
 enum SettingsSection: String, CaseIterable, Identifiable {
     case general
+    case resources
     case agents
     case experiments
     case debugging
@@ -18,6 +19,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: "General"
+        case .resources: "Resources"
         case .agents: "Agents"
         case .experiments: "Experiments"
         case .debugging: "Debugging"
@@ -27,6 +29,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .general: "gearshape"
+        case .resources: "list.bullet"
         case .agents: "person.2.wave.2"
         case .experiments: "flask"
         case .debugging: "ladybug"
@@ -77,8 +80,11 @@ struct SettingsRootView: View {
 
     @ViewBuilder private var detail: some View {
         switch section {
-        case .general: GeneralSettingsView(updater: controller.updater)
-        case .agents: AgentsSettingsView(service: controller.service, helperPath: controller.helperPath)
+        case .general: GeneralSettingsView(service: controller.service, updater: controller.updater)
+        case .resources: ResourcesSettingsView(controller: controller)
+        case .agents:
+            AgentsSettingsView(
+                service: controller.service, helperPath: controller.helperPath, commandPath: controller.commandPath)
         case .experiments: ExperimentsSettingsView()
         case .debugging: DebuggingSettingsView(service: controller.service, dataFolder: controller.dataFolder)
         }
@@ -86,6 +92,7 @@ struct SettingsRootView: View {
 }
 
 struct GeneralSettingsView: View {
+    let service: LampService
     let updater: AppUpdater
     /// Shows the Updates group as a release build would, for `--render-previews`.
     var showsUpdatesForPreview = false
@@ -107,6 +114,16 @@ struct GeneralSettingsView: View {
                 // Only the person flipping the switch registers or removes the login item.
                 .onChange(of: openAtLogin) { _, on in applyOpenAtLogin(on) }
             }
+            Section {
+                Toggle(isOn: Binding(
+                    get: { service.claims.doNotDisturbForAll },
+                    set: { service.setDoNotDisturbForAll($0) })) {
+                    Text("Do Not Disturb for every resource")
+                    Text("Agents keep off all of them. The switches in the menu cover one resource each.")
+                }
+            } header: {
+                Text("Do Not Disturb")
+            }
             if updater.isAvailable || showsUpdatesForPreview {
                 Section {
                     Toggle(isOn: Binding(
@@ -116,7 +133,7 @@ struct GeneralSettingsView: View {
                             updater.updatesAutomatically = $0
                         })) {
                         Text("Update automatically")
-                        Text("Checks about once a day and installs a newer release when nobody holds or is waiting for anything. Check for Updates is also in the menu bar menu.")
+                        Text("Checks about once a day and installs a newer release when nobody holds or is waiting for anything.")
                     }
                     HStack {
                         Spacer()
@@ -148,46 +165,83 @@ struct GeneralSettingsView: View {
     }
 }
 
-/// How to connect an agent, and who is connected.
+/// Which way of connecting the Agents pane shows.
+enum ConnectionTab: String, CaseIterable, Identifiable {
+    case claudeCode
+    case otherAgents
+    case shell
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .claudeCode: "Claude Code"
+        case .otherAgents: "Other agents"
+        case .shell: "Shell"
+        }
+    }
+}
+
+/// How to connect an agent or a script, as tabs at the very top, and who is connected now.
 struct AgentsSettingsView: View {
+    static let selectedTabKey = "SettingsAgentsTab"
+
     let service: LampService
     let helperPath: String
+    let commandPath: String
+    @AppStorage(Self.selectedTabKey) private var tab: ConnectionTab = .claudeCode
 
-    private var claudeCommand: String {
-        "claude mcp add --scope user tally-lamp -- \(Self.shellQuoted(helperPath))"
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("Connect with", selection: $tab) {
+                ForEach(ConnectionTab.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .padding(.top, 20)
+            Form {
+                Section {
+                    switch tab {
+                    case .claudeCode:
+                        CopyableSnippet(title: "Run this once in a terminal", text: Self.claudeCommand(helperPath))
+                    case .otherAgents:
+                        CopyableSnippet(title: "Add this to the agent\u{2019}s mcpServers settings", text: Self.serverJSON(helperPath))
+                    case .shell:
+                        CopyableSnippet(
+                            title: "Wrap a command, so it holds a resource while it runs", text: Self.shellCommand(commandPath))
+                    }
+                }
+                Section {
+                    let claims = service.claims
+                    if claims.sessions.isEmpty {
+                        Text("No agent sessions are connected.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(claims.sessions.keys.sorted(), id: \.self) { session in
+                            SessionRow(claims: claims, session: session)
+                        }
+                    }
+                } header: {
+                    Text("Connected now")
+                }
+            }
+            .formStyle(.grouped)
+        }
     }
 
-    private var serverJSON: String {
+    static func claudeCommand(_ helperPath: String) -> String {
+        "claude mcp add --scope user tally-lamp -- \(shellQuoted(helperPath))"
+    }
+
+    static func serverJSON(_ helperPath: String) -> String {
         """
         "tally-lamp": { "command": "\(helperPath)" }
         """
     }
 
-    var body: some View {
-        Form {
-            Section {
-                Text("An agent reaches Tally Lamp through its MCP server. Add it once per agent, and every new session can ask for the screen and the other resources, wait its turn, and give them back.")
-                    .foregroundStyle(.secondary)
-                CopyableSnippet(title: "Claude Code", text: claudeCommand)
-                CopyableSnippet(title: "Other agents, in their mcpServers settings", text: serverJSON)
-            } header: {
-                Text("Connect an agent")
-            }
-            Section {
-                let claims = service.claims
-                if claims.sessions.isEmpty {
-                    Text("No agent sessions are connected.")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(claims.sessions.keys.sorted(), id: \.self) { session in
-                        SessionRow(claims: claims, session: session)
-                    }
-                }
-            } header: {
-                Text("Connected now")
-            }
-        }
-        .formStyle(.grouped)
+    static func shellCommand(_ commandPath: String) -> String {
+        "\(shellQuoted(commandPath)) hold <resource> -- <command>"
     }
 
     static func shellQuoted(_ path: String) -> String {
@@ -202,28 +256,21 @@ private struct SessionRow: View {
     var body: some View {
         let identity = claims.sessions[session]
         LabeledContent {
-            Text(role).foregroundStyle(.secondary)
+            Text(PanelText.sessionRole(holds: names(claims.held(by: session)), waitsFor: names(claims.waitedFor(by: session))))
+                .foregroundStyle(.secondary)
         } label: {
             Text(claims.displayName(of: session))
             Text([identity?.client, identity?.folder].compactMap(\.self).joined(separator: " · "))
         }
     }
 
-    /// "Holds screen, browser · waits for sound"
-    private var role: String {
-        let held = claims.held(by: session)
-        let waited = claims.waitedFor(by: session)
-        var parts: [String] = []
-        if !held.isEmpty { parts.append("Holds \(held.joined(separator: ", "))") }
-        if !waited.isEmpty { parts.append("waits for \(waited.joined(separator: ", "))") }
-        guard let first = parts.first else { return "Connected" }
-        parts[0] = first.prefix(1).uppercased() + first.dropFirst()
-        return parts.joined(separator: " · ")
+    private func names(_ keys: [String]) -> [String] {
+        keys.compactMap { claims.resource($0)?.name }
     }
 }
 
 /// A line of text to copy, such as a command, with a button that copies it.
-private struct CopyableSnippet: View {
+struct CopyableSnippet: View {
     let title: String
     let text: String
 

@@ -45,7 +45,7 @@ What the app does and why. The first choices were made when the app was scaffold
 
 ## Do Not Disturb
 
-This is how the person at the Mac takes part. It replaced claiming and taking the screen. The rules are built. The switches the person flips are not yet, so for now the old menu's Claim the Screen and Release the Screen turn the screen's switch on and off, and Take the Screen takes it at once.
+This is how the person at the Mac takes part. It replaced claiming and taking the screen. The switches are in the panel, one per resource, and Do Not Disturb for every resource is in Settings, General.
 
 **Each resource has a Do Not Disturb switch.** On while the resource is free: the person holds it, and agents that ask wait in line. Their hold never lapses.
 
@@ -57,13 +57,27 @@ This is how the person at the Mac takes part. It replaced claiming and taking th
 
 **Do Not Disturb for every resource** turns every switch on. Turning it off puts each one back as it was. Chosen in building: the switch reads as on only while every resource's switch is on. Turning any one switch off by hand forgets what to put back, since the person has started choosing switch by switch.
 
-## The lamp and the menu bar
+## What the person sees
 
-These still show only the screen. The agreed views in `planned.md` replace them.
+**The menu bar item is one dot.** It takes the colour of the loudest resource an agent holds: red, then orange, then white. With no agent holding anything it is a small hollow ring. What the person holds does not colour it. The item never changes width. Chosen in building: a ring with a stroke through it means the socket failed, as the slashed bulb did before. The ring, the white dot, and that mark are template images, so they draw in the menu bar's own ink, white on a dark bar and dark on a light one. Red and orange are not, so they keep their colour.
 
-**The lamp is a card in the bottom-right corner of the main screen, shown only while an agent has the screen.** It floats above other windows and over full-screen apps, on every Space, and never takes focus, so it cannot pull focus from the app the agent is driving. Its Take the Screen button is meant to work without activating the app, which nobody has tried yet. Bottom-right is a guess at the corner agents click least.
+**The menu is a panel, built from the system's own controls,** because a standard menu cannot hold a switch on each line. It is SwiftUI's window-style menu bar extra. One line per resource: its dot, filled in its colour while an agent holds it and hollow otherwise, its name, a line saying who has it, for how long, and how many wait, and its switch. The switches sit under one "Do Not Disturb" heading. Below them: Settings and Quit, drawn as menu items. Chosen in building:
+- The status line reads "Free", "acme-web (wt-02) · 4 min · docs-site is waiting" (or "· 2 waiting"), "Do Not Disturb since 2:02 PM", or "Asked acme-web (wt-02) to finish · 20 s ago". It stays on one line and is cut short before the switch.
+- "Take now", with "Ends its turn without waiting", shows under a line only while its switch is on over an agent's hold. It is added below the line, so the line's name, status, and switch keep their place, and the lines below move down.
+- In the panel, white is drawn in the text colour, so it shows on a light panel too.
 
-**The menu bar icon is an SF Symbol:** a bulb while the screen is free, a lit bulb while an agent has it, a person while the person at the Mac has it, with the number waiting beside it. A slashed bulb means the socket failed.
+**The panel is a view, so the render script draws it.** The window the system puts it in cannot be drawn offscreen, so the script draws the view alone, in four states: agents at work, on a call, asked to finish, and nothing held.
+
+**The floating lamp card is gone,** with its panel, its renders, and its picture in the README. The panel says who has the screen.
+
+**Settings** keeps its sidebar and the standard title bar, with the app's name centred across the full width. Its sections: General, Resources, Agents, Experiments, Debugging.
+- **General:** open at login, Do Not Disturb for every resource with its one line, updates.
+- **Resources:** the list as a table with Name, Shows as, and An agent keeps it, each editable in place. Under it, add (New Resource…, and Add back a default, listing the five with those already present turned off), remove, and Edit…, which opens a sheet with every field: Name, the short name agents pass, the line that tells agents what holding it covers, Shows as, and An agent keeps it. Chosen in building:
+  - It is SwiftUI's table, since it is the platform's editable list, with text fields and pop-up buttons in the cells. Double-clicking a row opens the sheet too.
+  - Hold limits on offer are 5, 10, 15, 30, and 60 minutes, and no limit. A value set some other way stays on offer.
+  - For a new resource, the short name follows the name ("Studio speakers" makes `studio-speakers`) until the person types one. Done stays off while the name is empty, or the short name is not lower-case letters, digits, and hyphens, or is taken, and the sheet says which.
+  - A change saves at once, as the rest of Settings does. Changing a resource's short name takes the old one off the list, so its holder and line are told, as with a deleted resource.
+- **Agents:** tabs at the very top, with nothing above them, for Claude Code, Other agents, and Shell, each showing what to copy with a Copy button. Shell shows `mac-tally-lamp-ctl hold <resource> -- <command>` with the command's real path. Then Connected now, saying what each session has and waits for, such as "Has Browser · waiting for Screen". The one hold limit that was here is gone, since each resource has its own. Chosen in building: the tabs are a segmented control, and the chosen tab is remembered.
 
 ## Running
 
