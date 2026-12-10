@@ -6,6 +6,9 @@ import SwiftUI
 /// files, and exits. It never shows a window, never takes focus, never opens the socket, and
 /// never reads or writes the real data folder or preferences. The sessions, folders, and people
 /// in it are stand-ins.
+///
+/// The menu bar item's panel is a window the system makes for `MenuBarExtra`, which cannot be
+/// drawn offscreen, so its content view is drawn alone. The same goes for the edit sheet.
 @MainActor
 enum PreviewRenderer {
     static let argument = "--render-previews"
@@ -26,10 +29,6 @@ enum PreviewRenderer {
         defaults.removePersistentDomain(forName: suite)
         defer { defaults.removePersistentDomain(forName: suite) }
 
-        let calendar = Calendar.current
-        let ten = calendar.date(bySettingHour: 10, minute: 0, second: 0, of: Date())!
-        func at(_ minutes: Double) -> Date { ten.addingTimeInterval(minutes * 60) }
-
         var written: [URL] = []
         func save(_ name: String, _ image: NSBitmapImageRep?) {
             guard let image, let data = image.representation(using: .png, properties: [:]) else {
@@ -45,47 +44,84 @@ enum PreviewRenderer {
             }
         }
         let looks: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
+        let now = Sample.at(14)
 
-        // The lamp, as it shows while an agent has the screen: alone, and with two waiting.
+        // The menu bar item in each state, on a light and a dark menu bar.
         for (look, appearance) in looks {
-            let alone = Sample.service(at: ten, waiting: 0)
-            save("lamp-alone-\(look)", window(
-                LampOnBackdrop(status: alone.claims.status(of: Resource.screenKey, for: nil)!, now: at(3)),
-                size: CGSize(width: LampCard.width + 80, height: 300), now: at(3), defaults: defaults,
-                appearance: appearance))
-            let busy = Sample.service(at: ten, waiting: 2)
-            save("lamp-with-line-\(look)", window(
-                LampOnBackdrop(status: busy.claims.status(of: Resource.screenKey, for: nil)!, now: at(4)),
-                size: CGSize(width: LampCard.width + 80, height: 300), now: at(4), defaults: defaults,
-                appearance: appearance))
+            save("menu-bar-dot-\(look)", window(
+                MenuBarDotStrip(), size: MenuBarDotStrip.size, now: now, defaults: defaults, appearance: appearance,
+                background: false))
         }
 
-        // Settings, each section, with two agents waiting behind one that has the screen.
-        let service = Sample.service(at: ten, waiting: 2)
+        // The panel the item opens, in each state.
+        for (name, service) in Sample.panelStates() {
+            for (look, appearance) in looks {
+                save("panel-\(name)-\(look)", fitted(
+                    ResourcePanel(service: service), width: ResourcePanel.width, now: now, defaults: defaults,
+                    appearance: appearance))
+            }
+        }
+
+        // Settings, each section, with the agents at work.
+        let service = Sample.agentsAtWork()
         let controller = LampController(
-            service: service, dataFolder: Sample.dataFolder, helperPath: Sample.helperPath, updater: .unavailable())
+            service: service, dataFolder: Sample.dataFolder, executablesFolder: Sample.executablesFolder,
+            updater: .unavailable(), store: nil)
         for section in SettingsSection.allCases {
             defaults.set(section.rawValue, forKey: SettingsRootView.selectedSectionKey)
             for (look, appearance) in looks {
                 save("settings-\(section.rawValue)-\(look)", window(
                     SettingsRootView(controller: controller),
-                    size: SettingsRootView.size, now: at(4), defaults: defaults, appearance: appearance))
+                    size: SettingsRootView.size, now: now, defaults: defaults, appearance: appearance))
+            }
+        }
+
+        // Agents with each other tab chosen.
+        defaults.set(SettingsSection.agents.rawValue, forKey: SettingsRootView.selectedSectionKey)
+        for tab in [ConnectionTab.otherAgents, .shell] {
+            defaults.set(tab.rawValue, forKey: AgentsSettingsView.selectedTabKey)
+            save("settings-agents-\(tab.rawValue)-light", window(
+                SettingsRootView(controller: controller), size: SettingsRootView.size, now: now, defaults: defaults))
+        }
+        defaults.removeObject(forKey: AgentsSettingsView.selectedTabKey)
+
+        // The sheet behind Edit…, for Browser, and for a new resource being named.
+        let browser = service.claims.resource("browser")!
+        let named = Resource(key: "", name: "Studio speakers", covers: "", shows: .red, holdLimitMinutes: 10)
+        for (name, edit) in [
+            ("browser", ResourceEdit(resource: browser, replacing: browser.key)),
+            ("new", ResourceEdit(resource: named, replacing: nil)),
+        ] {
+            for (look, appearance) in looks {
+                save("settings-resources-sheet-\(name)-\(look)", fitted(
+                    ResourceEditSheet(edit: edit, list: service.claims.resources, done: { _ in }, cancel: {}),
+                    width: ResourceEditSheet.width, now: now, defaults: defaults, appearance: appearance))
             }
         }
 
         // General as a release build shows it, with the Updates group.
+        let detailWidth = SettingsRootView.size.width - SettingsRootView.sidebarWidth
         save("settings-general-release-build", window(
-            GeneralSettingsView(updater: .unavailable(), showsUpdatesForPreview: true)
-                .frame(width: SettingsRootView.size.width - SettingsRootView.sidebarWidth),
-            size: CGSize(width: SettingsRootView.size.width - SettingsRootView.sidebarWidth, height: 300),
-            now: at(0), defaults: defaults))
+            GeneralSettingsView(service: service, updater: .unavailable(), showsUpdatesForPreview: true)
+                .frame(width: detailWidth),
+            size: CGSize(width: detailWidth, height: 420), now: now, defaults: defaults))
 
         for url in written { print(url.path) }
     }
 
+    /// A view at a fixed width, as tall as it needs.
+    private static func fitted(
+        _ view: some View, width: CGFloat, now: Date, defaults: UserDefaults, appearance: NSAppearance.Name
+    ) -> NSBitmapImageRep? {
+        let probe = NSHostingView(rootView: view.frame(width: width).environment(\.frozenNow, now).defaultAppStorage(defaults))
+        let height = ceil(probe.fittingSize.height)
+        return window(view, size: CGSize(width: width, height: height), now: now, defaults: defaults, appearance: appearance)
+    }
+
     /// A view drawn in a window that is never put on screen.
     private static func window(
-        _ view: some View, size: CGSize, now: Date, defaults: UserDefaults, appearance: NSAppearance.Name = .aqua
+        _ view: some View, size: CGSize, now: Date, defaults: UserDefaults, appearance: NSAppearance.Name = .aqua,
+        background: Bool = true
     ) -> NSBitmapImageRep? {
         let root = view
             .environment(\.frozenNow, now)
@@ -94,7 +130,7 @@ enum PreviewRenderer {
             .frame(width: size.width, height: size.height)
             // A real window draws its background behind the content. This one is never on
             // screen, so draw it here, or areas without a background come out transparent.
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background(background ? Color(nsColor: .windowBackgroundColor) : .clear)
         let hosting = NSHostingView(rootView: root)
         hosting.frame = CGRect(origin: .zero, size: size)
         let window = NSWindow(
@@ -115,47 +151,127 @@ enum PreviewRenderer {
     }
 }
 
-/// The lamp over a stand-in desktop, so the glass has something behind it.
-private struct LampOnBackdrop: View {
-    let status: ResourceStatus
-    let now: Date
+/// The menu bar item in each state, at its real size on a stand-in menu bar, with a larger copy
+/// under each, as the design drawings show them.
+private struct MenuBarDotStrip: View {
+    static let marks: [(String, MenuBarMark)] = [
+        ("Nothing held", .nothingHeld), ("Held, quiet", .held(.white)), ("Held, notable", .held(.orange)),
+        ("Held, loud", .held(.red)), ("Cannot reach", .unreachable),
+    ]
+    static let size = CGSize(width: 5 * 110 + 20, height: 150)
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            LinearGradient(
-                colors: [Color(red: 0.24, green: 0.36, blue: 0.52), Color(red: 0.52, green: 0.38, blue: 0.46)],
-                startPoint: .topLeading, endPoint: .bottomTrailing)
-            LampCard(status: status, now: now, takeScreen: {})
-                .padding(LampPanelController.margin * 2)
+        HStack(spacing: 10) {
+            ForEach(Self.marks, id: \.0) { name, mark in
+                VStack(spacing: 8) {
+                    // Real size, on a menu bar strip.
+                    HStack(spacing: 10) {
+                        Spacer()
+                        Image(nsImage: MenuBarDot.image(mark))
+                        Text("2:14 PM").font(.system(size: 13))
+                        Spacer()
+                    }
+                    .frame(height: 24)
+                    .background(bar)
+                    // Four times as large.
+                    Image(nsImage: MenuBarDot.image(mark))
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: MenuBarDot.size.width * 4, height: MenuBarDot.size.height * 4)
+                        .frame(maxWidth: .infinity)
+                        .background(bar)
+                    Text(name).font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(width: 110)
+            }
         }
+        .padding(10)
+        .background(scheme == .dark ? Color(white: 0.1) : Color(white: 0.96))
     }
+
+    private var bar: Color { scheme == .dark ? Color(white: 0.16) : Color(white: 0.88) }
 }
 
 /// Stand-in sessions for previews. No real people, folders, or projects.
 @MainActor
 private enum Sample {
     static let dataFolder = URL(filePath: "/Users/rchen/Library/Application Support/mac-tally-lamp", directoryHint: .isDirectory)
-    static let helperPath = "/Users/rchen/Applications/mac-tally-lamp.app/Contents/MacOS/mac-tally-lamp-mcp"
+    static let executablesFolder = URL(filePath: "/Users/rchen/Applications/mac-tally-lamp.app/Contents/MacOS", directoryHint: .isDirectory)
 
-    /// `acme-web (wt-02)` has had the screen since `start`, and `waiting` others wait behind it.
-    static func service(at start: Date, waiting: Int) -> LampService {
-        let clock = Clock(start)
-        let service = LampService(clock: { clock.now })
-        let holder = service.connect(AgentIdentity(
-            name: "acme-web (wt-02)", client: "claude-code 2.1.0", folder: "/Users/rchen/dev/acme-web/.wt/wt-02"))
-        _ = service.handle(.request(Resource.screenKey, purpose: "check that the Settings window draws", wait: true), from: holder)
-        let others = [
-            ("docs-site", "codex 0.9.2", "/Users/rchen/dev/docs-site", "screenshot the new landing page"),
-            ("jlin-agent", "claude-code 2.1.0", "/Users/rchen/dev/jlin-agent", "click through the onboarding"),
+    /// 2 PM today, plus `minutes`.
+    static func at(_ minutes: Double) -> Date {
+        Calendar.current.date(bySettingHour: 14, minute: 0, second: 0, of: Date())!.addingTimeInterval(minutes * 60)
+    }
+
+    static func panelStates() -> [(String, LampService)] {
+        [
+            ("agents-at-work", agentsAtWork()),
+            ("on-a-call", onACall()),
+            ("asked-to-finish", wantingWhatAnAgentHas()),
+            ("nothing-held", made { _, _ in }),
         ]
-        for (index, other) in others.prefix(waiting).enumerated() {
-            clock.now = start.addingTimeInterval(Double(index + 1) * 60)
-            let session = service.connect(AgentIdentity(name: other.0, client: other.1, folder: other.2))
-            _ = service.handle(.request(Resource.screenKey, purpose: other.3, wait: true), from: session)
+    }
+
+    /// acme-web has the screen with docs-site waiting for it, docs-site has the browser, and a
+    /// script syncing the phone has the phone.
+    static func agentsAtWork() -> LampService {
+        made { service, clock in
+            let web = connect(service, "acme-web (wt-02)", "claude-code 2.1.0", "/Users/rchen/dev/acme-web/.wt/wt-02")
+            let docs = connect(service, "docs-site", "codex 0.9.2", "/Users/rchen/dev/docs-site")
+            let sync = connect(service, "phone-sync", "mac-tally-lamp-ctl", "/Users/rchen/dev/phone-sync")
+            _ = connect(service, "acme-api", "claude-code 2.1.0", "/Users/rchen/dev/acme-api")
+            clock.now = at(-46)
+            _ = service.handle(.request("pixel-phone", purpose: "sync the test library", wait: true), from: sync)
+            clock.now = at(2)
+            _ = service.handle(.request("browser", purpose: "check the docs build", wait: true), from: docs)
+            clock.now = at(10)
+            _ = service.handle(.request("screen", purpose: "check that the Settings window draws", wait: true), from: web)
+            clock.now = at(12)
+            _ = service.handle(.request("screen", purpose: "screenshot the landing page", wait: true), from: docs)
         }
-        // One connected session that is not asking for anything.
-        _ = service.connect(AgentIdentity(name: "acme-api", client: "claude-code 2.1.0", folder: "/Users/rchen/dev/acme-api"))
+    }
+
+    /// The person is on a call, with Do Not Disturb on the screen and sound. The phone's sync
+    /// carries on.
+    static func onACall() -> LampService {
+        made { service, clock in
+            let sync = connect(service, "phone-sync", "mac-tally-lamp-ctl", "/Users/rchen/dev/phone-sync")
+            clock.now = at(-46)
+            _ = service.handle(.request("pixel-phone", purpose: "sync the test library", wait: true), from: sync)
+            clock.now = at(2)
+            service.setDoNotDisturb(true, for: "screen")
+            service.setDoNotDisturb(true, for: "sound")
+        }
+    }
+
+    /// The person switched Do Not Disturb on over acme-web's hold of the screen 20 seconds ago.
+    static func wantingWhatAnAgentHas() -> LampService {
+        made { service, clock in
+            let web = connect(service, "acme-web (wt-02)", "claude-code 2.1.0", "/Users/rchen/dev/acme-web/.wt/wt-02")
+            let docs = connect(service, "docs-site", "codex 0.9.2", "/Users/rchen/dev/docs-site")
+            let sync = connect(service, "phone-sync", "mac-tally-lamp-ctl", "/Users/rchen/dev/phone-sync")
+            clock.now = at(-46)
+            _ = service.handle(.request("pixel-phone", purpose: "sync the test library", wait: true), from: sync)
+            clock.now = at(2)
+            _ = service.handle(.request("browser", purpose: "check the docs build", wait: true), from: docs)
+            clock.now = at(10)
+            _ = service.handle(.request("screen", purpose: "check that the Settings window draws", wait: true), from: web)
+            clock.now = at(14 - 20.0 / 60)
+            service.setDoNotDisturb(true, for: "screen")
+        }
+    }
+
+    private static func made(_ build: (LampService, Clock) -> Void) -> LampService {
+        let clock = Clock(at(0))
+        let service = LampService(clock: { clock.now })
+        build(service, clock)
+        clock.now = at(14)
         return service
+    }
+
+    private static func connect(_ service: LampService, _ name: String, _ client: String, _ folder: String) -> SessionID {
+        service.connect(AgentIdentity(name: name, client: client, folder: folder))
     }
 
     /// A clock the sample moves by hand.

@@ -6,6 +6,8 @@ public enum AppPaths {
     public static let bundleIdentifier = "dev.lubelski.mac-tally-lamp"
     /// The helper's file name, next to the app's binary in `Contents/MacOS`.
     public static let helperName = "mac-tally-lamp-mcp"
+    /// The command for scripts, next to the helper.
+    public static let commandName = "mac-tally-lamp-ctl"
     public static let dataFolderArgument = "--data-folder"
 
     /// `~/Library/Application Support/mac-tally-lamp/`, or the folder after `--data-folder`.
