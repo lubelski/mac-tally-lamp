@@ -1,12 +1,35 @@
 # Decided
 
-What the app does and why. These were chosen when the app was scaffolded on 2026-11-24, from the owner's brief: a lamp in the menu bar with a larger display for when an agent takes the screen, agents reaching it through MCP to see who has the screen and to queue, and the person at the Mac able to claim it. The owner has not reviewed the choices below yet. Moving one to `planned.md` reopens it.
+What the app does and why. The first choices were made when the app was scaffolded on 2026-11-24, from the owner's brief: a lamp in the menu bar with a larger display for when an agent takes the screen, agents reaching it through MCP to see who has the screen and to queue, and the person at the Mac able to claim it. The owner agreed the move to a list of resources on 2026-12-10 (see `planned.md`), and its rules, tools, and command are built. Lines marked "Chosen in building" are the builder's reading where the agreed design was silent, and the owner has not reviewed them. Moving one to `planned.md` reopens it.
+
+## Resources
+
+**The app keeps a list of resources.** Each has a name people see, a short name agents pass (`screen`, `pixel-phone`), one line that tells agents what holding it covers, how it shows (red, orange, or white), and how long an agent keeps it while others wait (a number of minutes, or no limit). A Mac that agents share has more than one thing only one party can use at a time, and the app is one place to say who is using which.
+
+**Five are seeded on first run, as ordinary rows:** Screen and Sound (red, 10 minutes), Browser (orange, 10 minutes), Pixel phone and E-reader (white, no limit). They are stored with the app's other preferences, as JSON under `Resources`. Any of them can be edited or deleted, and a deleted one can be added back.
+
+**Only the person changes the list.** Agents read it. Asking for a name that is not on the list is an error whose text gives the names that are. Chosen in building: an agent may also give a short name in another case, or the name people see ("Pixel phone"), and it means that resource.
+
+**Every resource is one at a time.** Each has its own holder and its own line, with the same rules: first come first served, and when the holder lets go, the first in line gets it.
+
+**A session can hold or wait for more than one resource.** It holds and waits for each on its own. A session that ends lets go of everything it held and leaves every line.
+
+**Chosen in building: a resource taken off the list drops its holder and its line,** and each agent in them hears it on its next call.
 
 ## How agents reach the app
 
-**A stdio MCP server inside the app bundle, one copy per agent session, talking to the app over a Unix socket.** The agent's client starts `mac-tally-lamp-mcp`, which holds one socket connection to the app for the session's life. When the session ends, crash included, the connection closes and the app drops the session's hold and its place in line. A shared HTTP server would need leases and heartbeats to notice a dead agent, and could not tell sessions apart.
+**A stdio MCP server inside the app bundle, one copy per agent session, talking to the app over a Unix socket.** The agent's client starts `mac-tally-lamp-mcp`, which holds one socket connection to the app for the session's life. When the session ends, crash included, the connection closes and the app drops everything the session held and its place in every line. A shared HTTP server would need leases and heartbeats to notice a dead agent, and could not tell sessions apart.
 
-**An agent is named after its working folder**, with the worktree after it: `acme-web (wt-03)`. `request_screen` takes a `name` to override it. Two sessions with the same name get their numbers.
+**Four MCP tools:** `list_resources`, `request_resource`, `release_resource`, and `resource_status`. `request_resource` takes the resource, waits inside the call, and renews the hold when called again while holding. `resource_status` with no resource reports all of them. They replaced the three screen tools with no transition, since no copy of the app was installed anywhere.
+
+**An agent is named after its working folder**, with the worktree after it: `acme-web (wt-03)`. Two sessions with the same name get their numbers. Chosen in building: a session has one name across every resource, and the `name` that `request_resource` takes renames it for all of them, since the name says who the session is, not what it does.
+
+**A command for scripts, beside the MCP helper in the bundle:** `mac-tally-lamp-ctl hold <resource> [--as <name>] [--purpose <text>] [--wait <seconds>] -- <command>` gets the resource, runs the command, and lets go when the command exits, with the command's exit code. A hold lasts only as long as its connection to the app, so a command that claimed and exited would hold nothing. That is why it wraps the work. `mac-tally-lamp-ctl status` prints who holds and waits for what. Chosen in building:
+- `--wait` defaults to 300 seconds, as `request_resource` does, with no upper limit.
+- Its own exit codes come from `sysexits.h`: 64 for wrong arguments or a resource not on the list, 69 when the app is not running, 75 when the resource was not free in time. 127 means the command could not start, as in a shell, and a command ended by a signal exits with 128 plus the signal.
+- `hold` starts the app in the background when it is not running, as the MCP helper does. `status` only reads, so it never does.
+- The command runs in the same process group, so it keeps the terminal and its input. The wrapper ignores Control-C, which the terminal sends the command too, and passes on a terminate or hang-up, so it is still there to let go.
+- While the command runs, the wrapper asks the app every 5 seconds for news and prints it to standard error, such as being asked to finish. It does not stop the command.
 
 **The MCP server starts the app in the background, once per session,** if nothing answers on the socket. If the person quits the app later, that session leaves it quit.
 
@@ -14,15 +37,29 @@ What the app does and why. These were chosen when the app was scaffolded on 2026
 
 ## The rules
 
-**The person at the Mac always wins.** Their claim never lapses. Taking the screen from an agent drops that agent's hold, and it hears why at its next call. It is not put back in line, so an agent that had finished never gets the screen back without asking.
+**An agent's hold lapses only while others wait.** It lasts the resource's hold limit, counted from the later of the agent's last `request_resource` and the moment the first in line started waiting. A resource with no limit never lapses. With nobody waiting, an agent keeps a resource until it lets go or its session ends. Chosen in building: the person at the Mac waiting first in line counts as someone waiting, so a hold limit still ends the turn of an agent that was asked to finish and does not.
 
-**An agent's hold lapses only while others wait.** It lasts the hold limit, 10 minutes unless Settings says otherwise, counted from the later of the agent's last `request_screen` and the moment the first waiter arrived. With nobody waiting, an agent keeps the screen until it lets go or its session ends.
-
-**Waiting happens inside the `request_screen` call.** The call waits up to `wait_seconds` (300 by default, 1800 at most) and polls the app once a second. It sends a progress notification every 10 seconds when the client asks for them. An agent that is not inside that call is never in line, so the screen never goes to an agent that is not there to take it. A cancelled call leaves the line.
+**Waiting happens inside the `request_resource` call.** The call waits up to `wait_seconds` (300 by default, 1800 at most) and polls the app once a second. It sends a progress notification every 10 seconds when the client asks for them. An agent that is not inside that call is never in line, so a resource never goes to an agent that is not there to take it. A cancelled call leaves that line. Chosen in building: this still fits a session that waits for two resources, because each call runs on its own, so an agent waits for two with two calls at once. The risk of two agents each holding what the other waits for is open in `planned.md`, and the server's instructions tell agents to let go of what they hold when a wait runs long.
 
 **It is cooperative.** It tells agents whose turn it is. Nothing stops an agent that does not ask.
 
+## Do Not Disturb
+
+This is how the person at the Mac takes part. It replaced claiming and taking the screen. The rules are built. The switches the person flips are not yet, so for now the old menu's Claim the Screen and Release the Screen turn the screen's switch on and off, and Take the Screen takes it at once.
+
+**Each resource has a Do Not Disturb switch.** On while the resource is free: the person holds it, and agents that ask wait in line. Their hold never lapses.
+
+**On while an agent holds it:** the agent keeps it and is asked to finish. It hears that on its next call, whichever tool it calls. The person goes to the front of the line and gets the resource when the agent lets go. Agents already waiting keep their order behind the person.
+
+**"Take now"** ends the agent's hold at once, and the agent hears why on its next call. It is not put back in line, so an agent that had finished never gets the resource back without asking.
+
+**Off:** the person lets go, or leaves the line, and the next agent in line gets the resource. Chosen in building: an agent asked to finish is no longer asked, and if it had not heard yet, it does not hear it.
+
+**Do Not Disturb for every resource** turns every switch on. Turning it off puts each one back as it was. Chosen in building: the switch reads as on only while every resource's switch is on. Turning any one switch off by hand forgets what to put back, since the person has started choosing switch by switch.
+
 ## The lamp and the menu bar
+
+These still show only the screen. The agreed views in `planned.md` replace them.
 
 **The lamp is a card in the bottom-right corner of the main screen, shown only while an agent has the screen.** It floats above other windows and over full-screen apps, on every Space, and never takes focus, so it cannot pull focus from the app the agent is driving. Its Take the Screen button is meant to work without activating the app, which nobody has tried yet. Bottom-right is a guess at the corner agents click least.
 
@@ -30,9 +67,9 @@ What the app does and why. These were chosen when the app was scaffolded on 2026
 
 ## Running
 
-**Claims live in memory only.** A restart clears them, and the MCP servers connect again at their next call.
+**Claims live in memory only.** A restart clears every hold, line, and Do Not Disturb switch, and the MCP servers connect again at their next call.
 
-**Updates wait until nobody has the screen or waits for it**, then install and relaunch. A relaunch would clear the line.
+**Updates wait until nobody holds or waits for any resource**, then install and relaunch. A relaunch would clear them.
 
 ## Experiments
 

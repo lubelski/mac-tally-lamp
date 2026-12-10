@@ -2,13 +2,15 @@
 
 <img src="docs/icon.png" width="128" alt="The Tally Lamp icon: a white display with a round lamp above it, on red">
 
-A tally lamp for a Mac that agents share. Agents and the person at the Mac take turns with the screen, keyboard, and mouse, so they stop pulling focus from each other. The name comes from a broadcast tally light, which tells a studio which camera is live.
+A tally lamp for a Mac that agents share. Agents, scripts, and the person at the Mac take turns with the things only one of them can use at a time: the screen, keyboard, and mouse, and others such as sound, a browser an agent drives, or a phone plugged in for testing. The name comes from a broadcast tally light, which tells a studio which camera is live.
 
-- An agent asks for the screen through MCP before it clicks, types, or brings an app forward, and gives it back when it is done. When someone else has it, the agent waits in line.
-- While an agent has the screen, a lamp in the bottom-right corner says which agent has it and what it is doing.
-- You can claim the screen from the menu bar, or take it from the lamp, at any time. Agents wait until you let it go.
+- The app keeps a list of resources. Screen, Sound, Browser, Pixel phone, and E-reader are written on first run, and the person at the Mac edits the list.
+- An agent asks for a resource through MCP before it uses it, and gives it back when it is done. When someone else holds it, the agent waits in line. A script does the same with `mac-tally-lamp-ctl`.
+- Each resource has a Do Not Disturb switch for the person at the Mac. On while the resource is free, they hold it. On while an agent holds it, the agent is asked to finish and the person is next in line, and they can take it at once.
 
 It is cooperative. It tells agents whose turn it is, and nothing stops an agent that does not ask.
+
+The views are being rebuilt for the list. Until then, the menu, the lamp, and Settings show only the screen.
 
 <img src="docs/lamp.png" width="460" alt="The lamp: a red light, and acme-web (wt-02) on screen to check that the Settings window draws, for 4 minutes, with 2 waiting">
 
@@ -24,30 +26,48 @@ Settings, Agents shows this command with the app's real path, and the entry for 
 
 | Tool | What it does |
 |---|---|
-| `request_screen` | Gets the screen, or waits in line for it, up to `wait_seconds` (300 unless the agent says). Calling it again while holding renews the hold. |
-| `release_screen` | Gives the screen back, or leaves the line. |
-| `screen_status` | Says who has the screen and who is waiting. Changes nothing. |
+| `list_resources` | Lists the resources by the short name to pass, with what holding each covers, how long an agent keeps it while others wait, and who has it. |
+| `request_resource` | Gets a resource, or waits in line for it, up to `wait_seconds` (300 unless the agent says). Calling it again while holding renews the hold. A name that is not on the list is an error that gives the names that are. |
+| `release_resource` | Gives a resource back, or leaves its line. |
+| `resource_status` | Says who holds a resource and who is waiting, or every resource when none is named. Changes nothing. |
 
-The server also gives agents the rules when they connect: ask before taking focus, give the screen back right away, and never use it while someone else has it.
+A session holds or waits for each resource on its own, and can wait for two at once with two calls. Its name, from its folder or the `name` it gives, is the same for all of them. The server also gives agents the rules when they connect: ask before using a resource, give it back right away, never use one someone else holds, and finish soon when the person at the Mac asks.
+
+## Scripts
+
+`mac-tally-lamp-ctl` sits next to the MCP server in the bundle. A hold lasts only as long as its connection to the app, so the command wraps the work rather than claiming and exiting:
+
+```sh
+mac-tally-lamp-ctl hold pixel-phone --purpose "install the nightly build" -- adb install app.apk
+mac-tally-lamp-ctl status
+```
+
+`hold <resource> [--as <name>] [--purpose <text>] [--wait <seconds>] -- <command>` gets the resource, waiting in line up to `--wait` seconds (300 unless told, 0 for not at all), runs the command, and lets go when it exits, with the command's exit code. Its own codes are 64 for wrong arguments or a resource not on the list, 69 when Tally Lamp is not running, 75 when the resource was not free in time, and 127 when the command could not start. While the command runs, it prints to standard error when the person at the Mac asks it to finish or takes the resource, and the command keeps running. Like the MCP server, `hold` starts the app in the background when it is not running. `status` never does.
 
 ## Running it
 
 - `scripts/bundle.sh --install` builds the app, moves it to `~/Applications`, and launches it. An agent's MCP server also starts the app in the background if it is not running.
-- The menu bar icon is a bulb while the screen is free, a lit bulb while an agent has it, and a person while you have it, with the number waiting beside it. Its menu shows who has the screen and who waits, and has Claim the Screen, Release the Screen, Take the Screen, and End an agent's turn.
-- While others wait, an agent keeps the screen for 10 minutes after it last asked, then the next in line gets it. Settings, Agents changes the limit. With nobody waiting, an agent keeps it until it lets go.
-- The app keeps its socket, which the MCP servers connect to, in `~/Library/Application Support/mac-tally-lamp/`. Who has the screen lives in memory, so quitting the app clears it.
+- The menu bar icon is a bulb while the screen is free, a lit bulb while an agent has it, and a person while you have it, with the number waiting beside it. Its menu shows who has the screen and who waits. Claim the Screen and Release the Screen turn the screen's Do Not Disturb on and off, and Take the Screen takes it at once.
+- While others wait, an agent keeps a resource for its hold limit after it last asked, then the next in line gets it. The screen, sound, and browser have 10 minutes, and the phone and e-reader have no limit. With nobody waiting, an agent keeps it until it lets go.
+- The app keeps the list of resources with its preferences, and its socket, which the MCP servers and the command connect to, in `~/Library/Application Support/mac-tally-lamp/`. Who holds what lives in memory, so quitting the app clears it.
 
-## Working on it
+## Working in this repo
 
-- `swift build` and `swift test` build the code and run the tests.
-- Run only the bundle, not `swift run`. The bundle has the `Info.plist` that keeps the app out of the Dock, and the MCP server next to the app.
-- `scripts/render-previews.sh` draws the lamp and every Settings section to `build/previews` without opening a window.
+- `swift build` and `swift test` build the code and run the tests. The socket tests listen in the temporary folder, never the real one.
+- Run only the bundle, not `swift run`. The bundle has the `Info.plist` that keeps the app out of the Dock, and the MCP server and the command next to the app. `scripts/bundle.sh` without flags builds `build/mac-tally-lamp.app` and launches nothing.
+- `scripts/render-previews.sh` draws the lamp and every Settings section to `build/previews` without opening a window. Pass another folder to draw there.
 - `scripts/render-icon.sh` redraws the icon from `AppIconDrawing.swift`. `scripts/render-icon.sh 2` draws the other design.
+- Where things live:
+  - `Sources/MacTallyLampCore`: `Resource.swift` is the list and its five defaults. `ResourceClaims.swift` holds every rule: holders, lines, lapses, and Do Not Disturb. `LampService.swift` runs them on the main actor and answers the socket. `LampWire.swift` is the message format. `Preferences.swift` stores the list.
+  - `Sources/MacTallyLampMCP`: `MCPServer.swift` is the four tools and the server's instructions. `ResourceWords.swift` is every sentence an agent reads, with tests in `Tests/MacTallyLampMCPTests`.
+  - `Sources/MacTallyLampCtl` and `Sources/mac-tally-lamp-ctl`: the command's arguments, and holding a resource around a child process.
+  - `Sources/mac-tally-lamp`: the menu bar item, the lamp, Settings, and the preview renderer.
+- A debug `mac-tally-lamp-ctl` from `swift build` sits outside a bundle, so it cannot start the app. With `--data-folder` pointing at an empty folder, it shows its errors and exit codes without touching anything.
 - [AGENTS.md](AGENTS.md) has the rules for changing this repo, and [planning/](planning/decided.md) records what is decided and what is open.
 
 ## Releases and updates
 
-A release build updates itself with [Sparkle](https://sparkle-project.org). It installs an update when nobody has the screen or waits for it, since a relaunch clears the line.
+A release build updates itself with [Sparkle](https://sparkle-project.org). It installs an update when nobody holds or waits for any resource, since a relaunch clears every hold and line.
 
 ```sh
 scripts/release.sh --check          # say whether this Mac can release now, and change nothing
