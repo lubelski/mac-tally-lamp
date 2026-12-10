@@ -8,12 +8,15 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.1"),
     ],
     targets: [
-        // Who has the screen and who waits, the messages between the app and the MCP helper,
-        // and the local socket they travel over. No UI. Every rule lives here and is tested.
+        // The list of resources, who holds and waits for each, the messages between the app and
+        // its helpers, and the local socket they travel over. No UI. Every rule lives here and
+        // is tested.
         .target(name: "MacTallyLampCore"),
-        // The MCP server that agents start: JSON-RPC over stdin and stdout, and its three
-        // tools. It talks to the running app through the socket. No UI.
+        // The MCP server that agents start: JSON-RPC over stdin and stdout, its four tools, and
+        // the sentences they answer with. It talks to the running app through the socket. No UI.
         .target(name: "MacTallyLampMCP", dependencies: ["MacTallyLampCore"]),
+        // `mac-tally-lamp-ctl`'s arguments, and holding a resource while a command runs. No UI.
+        .target(name: "MacTallyLampCtl", dependencies: ["MacTallyLampCore", "MacTallyLampMCP"]),
         // The app: the menu bar item, the lamp, and Settings.
         .executableTarget(
             name: "mac-tally-lamp",
@@ -21,7 +24,10 @@ let package = Package(
         ),
         // The MCP helper. `scripts/bundle.sh` puts it in the app bundle next to the app.
         .executableTarget(name: "mac-tally-lamp-mcp", dependencies: ["MacTallyLampMCP"]),
+        // The command for scripts. `scripts/bundle.sh` puts it in the app bundle next to the app.
+        .executableTarget(name: "mac-tally-lamp-ctl", dependencies: ["MacTallyLampCtl"]),
         .testTarget(name: "MacTallyLampCoreTests", dependencies: ["MacTallyLampCore"]),
-        .testTarget(name: "MacTallyLampMCPTests", dependencies: ["MacTallyLampMCP", "MacTallyLampCore"]),
+        .testTarget(
+            name: "MacTallyLampMCPTests", dependencies: ["MacTallyLampMCP", "MacTallyLampCore", "MacTallyLampCtl"]),
     ]
 )

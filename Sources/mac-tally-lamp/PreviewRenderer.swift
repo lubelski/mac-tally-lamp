@@ -50,12 +50,12 @@ enum PreviewRenderer {
         for (look, appearance) in looks {
             let alone = Sample.service(at: ten, waiting: 0)
             save("lamp-alone-\(look)", window(
-                LampOnBackdrop(status: alone.claims.status(for: nil), now: at(3)),
+                LampOnBackdrop(status: alone.claims.status(of: Resource.screenKey, for: nil)!, now: at(3)),
                 size: CGSize(width: LampCard.width + 80, height: 300), now: at(3), defaults: defaults,
                 appearance: appearance))
             let busy = Sample.service(at: ten, waiting: 2)
             save("lamp-with-line-\(look)", window(
-                LampOnBackdrop(status: busy.claims.status(for: nil), now: at(4)),
+                LampOnBackdrop(status: busy.claims.status(of: Resource.screenKey, for: nil)!, now: at(4)),
                 size: CGSize(width: LampCard.width + 80, height: 300), now: at(4), defaults: defaults,
                 appearance: appearance))
         }
@@ -117,7 +117,7 @@ enum PreviewRenderer {
 
 /// The lamp over a stand-in desktop, so the glass has something behind it.
 private struct LampOnBackdrop: View {
-    let status: ScreenStatus
+    let status: ResourceStatus
     let now: Date
 
     var body: some View {
@@ -143,7 +143,7 @@ private enum Sample {
         let service = LampService(clock: { clock.now })
         let holder = service.connect(AgentIdentity(
             name: "acme-web (wt-02)", client: "claude-code 2.1.0", folder: "/Users/rchen/dev/acme-web/.wt/wt-02"))
-        _ = service.handle(.request(purpose: "check that the Settings window draws", wait: true), from: holder)
+        _ = service.handle(.request(Resource.screenKey, purpose: "check that the Settings window draws", wait: true), from: holder)
         let others = [
             ("docs-site", "codex 0.9.2", "/Users/rchen/dev/docs-site", "screenshot the new landing page"),
             ("jlin-agent", "claude-code 2.1.0", "/Users/rchen/dev/jlin-agent", "click through the onboarding"),
@@ -151,7 +151,7 @@ private enum Sample {
         for (index, other) in others.prefix(waiting).enumerated() {
             clock.now = start.addingTimeInterval(Double(index + 1) * 60)
             let session = service.connect(AgentIdentity(name: other.0, client: other.1, folder: other.2))
-            _ = service.handle(.request(purpose: other.3, wait: true), from: session)
+            _ = service.handle(.request(Resource.screenKey, purpose: other.3, wait: true), from: session)
         }
         // One connected session that is not asking for anything.
         _ = service.connect(AgentIdentity(name: "acme-api", client: "claude-code 2.1.0", folder: "/Users/rchen/dev/acme-api"))

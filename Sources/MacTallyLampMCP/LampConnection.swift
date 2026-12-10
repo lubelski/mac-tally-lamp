@@ -10,7 +10,7 @@ public protocol LampConnecting: Sendable {
     func setName(_ name: String) async
 }
 
-/// The app could not be reached, so nobody is keeping track of the screen.
+/// The app could not be reached, so nobody is keeping track of the resources.
 public struct LampUnavailable: Error, LocalizedError, Equatable {
     public var reason: String
     public init(_ reason: String) { self.reason = reason }
@@ -18,7 +18,8 @@ public struct LampUnavailable: Error, LocalizedError, Equatable {
 }
 
 /// One connection to the app for the life of this helper, which is the life of the agent
-/// session that started it. The app takes the connection's closing as the session ending.
+/// session that started it, or of the command. The app takes the connection's closing as the
+/// session ending, and lets go of everything the session held.
 ///
 /// If the app is not running when the first call comes, the connection starts it in the
 /// background once, without bringing it forward. If the person at the Mac quits it later, it
@@ -26,14 +27,16 @@ public struct LampUnavailable: Error, LocalizedError, Equatable {
 public actor LampConnection: LampConnecting {
     private let socketPath: String
     private var identity: AgentIdentity
-    private let launchApp: @Sendable () -> Bool
+    /// Starts the app. Nil for a connection that never starts it, such as `mac-tally-lamp-ctl
+    /// status`.
+    private let launchApp: (@Sendable () -> Bool)?
     private var client: LineSocketClient?
     /// The identity the app has, so a changed one is sent again.
     private var sentIdentity: AgentIdentity?
     private var triedLaunching = false
     private var nextID = 1
 
-    public init(socketPath: String, identity: AgentIdentity, launchApp: @escaping @Sendable () -> Bool) {
+    public init(socketPath: String, identity: AgentIdentity, launchApp: (@Sendable () -> Bool)?) {
         self.socketPath = socketPath
         self.identity = identity
         self.launchApp = launchApp
@@ -89,12 +92,12 @@ public actor LampConnection: LampConnecting {
     private func connected() throws -> LineSocketClient {
         if let client { return client }
         if let made = try? LineSocketClient(path: socketPath) { return use(made) }
-        guard !triedLaunching else {
+        guard !triedLaunching, let launchApp else {
             throw LampUnavailable("Tally Lamp is not running.")
         }
         triedLaunching = true
         guard launchApp() else {
-            throw LampUnavailable("Tally Lamp is not running, and this helper could not start it.")
+            throw LampUnavailable("Tally Lamp is not running, and could not be started.")
         }
         // Give the app a few seconds to start listening.
         for _ in 0..<50 {

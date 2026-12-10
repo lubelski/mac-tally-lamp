@@ -43,7 +43,7 @@ final class LampController {
     /// The app as it runs: serving the socket in the data folder, with the lamp showing
     /// whenever an agent has the screen.
     static func live() -> LampController {
-        let service = LampService(holdLimit: LampPreference.holdLimit())
+        let service = LampService(resources: ResourceStore.load())
         let controller = LampController(
             service: service,
             dataFolder: AppPaths.dataFolder(),

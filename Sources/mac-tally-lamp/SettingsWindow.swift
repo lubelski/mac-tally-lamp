@@ -116,7 +116,7 @@ struct GeneralSettingsView: View {
                             updater.updatesAutomatically = $0
                         })) {
                         Text("Update automatically")
-                        Text("Checks about once a day and installs a newer release when nobody has the screen or is waiting for it. Check for Updates is also in the menu bar menu.")
+                        Text("Checks about once a day and installs a newer release when nobody holds or is waiting for anything. Check for Updates is also in the menu bar menu.")
                     }
                     HStack {
                         Spacer()
@@ -148,11 +148,10 @@ struct GeneralSettingsView: View {
     }
 }
 
-/// How to connect an agent, how long an agent may keep the screen, and who is connected.
+/// How to connect an agent, and who is connected.
 struct AgentsSettingsView: View {
     let service: LampService
     let helperPath: String
-    @AppStorage(LampPreference.holdLimitMinutesKey) private var holdLimitMinutes = LampPreference.holdLimitMinutesDefault
 
     private var claudeCommand: String {
         "claude mcp add --scope user tally-lamp -- \(Self.shellQuoted(helperPath))"
@@ -167,25 +166,12 @@ struct AgentsSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Text("An agent reaches Tally Lamp through its MCP server. Add it once per agent, and every new session can ask for the screen, wait its turn, and give it back.")
+                Text("An agent reaches Tally Lamp through its MCP server. Add it once per agent, and every new session can ask for the screen and the other resources, wait its turn, and give them back.")
                     .foregroundStyle(.secondary)
                 CopyableSnippet(title: "Claude Code", text: claudeCommand)
                 CopyableSnippet(title: "Other agents, in their mcpServers settings", text: serverJSON)
             } header: {
                 Text("Connect an agent")
-            }
-            Section {
-                Picker(selection: $holdLimitMinutes) {
-                    ForEach(LampPreference.holdLimitChoices, id: \.self) { minutes in
-                        Text("\(minutes) minutes").tag(minutes)
-                    }
-                } label: {
-                    Text("An agent keeps the screen")
-                    Text("While others wait. An agent renews its time by asking again. With nobody waiting, it keeps the screen until it lets go.")
-                }
-                .onChange(of: holdLimitMinutes) { _, minutes in
-                    service.holdLimit = TimeInterval(minutes * 60)
-                }
             }
             Section {
                 let claims = service.claims
@@ -210,7 +196,7 @@ struct AgentsSettingsView: View {
 }
 
 private struct SessionRow: View {
-    let claims: ScreenClaims
+    let claims: ResourceClaims
     let session: SessionID
 
     var body: some View {
@@ -223,10 +209,16 @@ private struct SessionRow: View {
         }
     }
 
+    /// "Holds screen, browser · waits for sound"
     private var role: String {
-        if claims.holdingSession == session { return "Has the screen" }
-        if let position = claims.position(of: session) { return "Waiting, number \(position)" }
-        return "Connected"
+        let held = claims.held(by: session)
+        let waited = claims.waitedFor(by: session)
+        var parts: [String] = []
+        if !held.isEmpty { parts.append("Holds \(held.joined(separator: ", "))") }
+        if !waited.isEmpty { parts.append("waits for \(waited.joined(separator: ", "))") }
+        guard let first = parts.first else { return "Connected" }
+        parts[0] = first.prefix(1).uppercased() + first.dropFirst()
+        return parts.joined(separator: " · ")
     }
 }
 

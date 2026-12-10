@@ -41,7 +41,7 @@ import Testing
         #expect(condition())
     }
 
-    @Test func theScreenPassesWhenAHelperGoesAway() async throws {
+    @Test func everythingPassesOnWhenAHelperGoesAway() async throws {
         let socket = socketPath()
         let service = LampService()
         service.start(socket: socket)
@@ -56,17 +56,19 @@ import Testing
         _ = try await web.send(.hello(AgentIdentity(name: "acme-web")))
         _ = try await docs.send(.hello(AgentIdentity(name: "docs-site")))
 
-        let first = try await web.send(.request(purpose: "check Settings", wait: true))
+        let first = try await web.send(.request(screen, purpose: "check Settings", wait: true))
         #expect(first.outcome == .granted)
-        let second = try await docs.send(.request(purpose: "screenshot", wait: true))
+        _ = try await web.send(.request(browser, purpose: "open the docs", wait: true))
+        let second = try await docs.send(.request(screen, purpose: "screenshot", wait: true))
         #expect(second.outcome == .waiting)
         #expect(second.status?.yourPosition == 1)
         #expect(second.status?.holder?.name == "acme-web")
 
         await web.close()
         try await settle { service.claims.sessions.count == 1 }
-        let after = try await docs.send(.status)
+        let after = try await docs.send(.status(screen))
         #expect(after.status?.youHold == true)
+        #expect(service.claims.turn(browser).isIdle)
     }
 
     @Test func aSecondCopyDoesNotTakeTheSocket() async throws {
@@ -99,18 +101,70 @@ import Testing
         }
         #expect(service.serving == .serving(path: socket.path))
         let helper = try Helper(path: socket.path)
-        let reply = try await helper.send(.status)
-        #expect(reply.status?.holder == nil)
+        let reply = try await helper.send(.status())
+        #expect(reply.statuses?.map(\.resource.key) == Resource.defaults.map(\.key))
+        #expect(reply.statuses?.allSatisfy { $0.holder == nil } == true)
     }
 
     @Test func aNoticeArrivesWithTheNextReply() {
         let service = LampService()
         let web = service.connect(AgentIdentity(name: "acme-web"))
-        _ = service.handle(.request(purpose: "a", wait: true), from: web)
-        service.claimForOperator()
-        let reply = service.handle(.status, from: web)
-        #expect(reply.notice == .takenByOperator)
-        #expect(reply.status?.holder?.isOperator == true)
-        #expect(service.handle(.status, from: web).notice == nil)
+        _ = service.handle(.request(screen, purpose: "a", wait: true), from: web)
+        service.setDoNotDisturb(true, for: screen)
+        let asked = service.handle(.status(browser), from: web)
+        #expect(asked.notices == [ResourceNotice(resource: screen, notice: .askedToFinish)])
+        service.takeNow(screen)
+        let taken = service.handle(.status(screen), from: web)
+        #expect(taken.notices == [ResourceNotice(resource: screen, notice: .takenByOperator)])
+        #expect(taken.status?.holder?.isOperator == true)
+        #expect(service.handle(.status(), from: web).notices == nil)
     }
+
+    @Test func aResourceNotOnTheListIsAnErrorThatGivesTheList() {
+        let service = LampService()
+        let web = service.connect(AgentIdentity(name: "acme-web"))
+        for message in [LampMessage.request("printer", purpose: "a", wait: true), .leave("printer"), .status("printer")] {
+            let reply = service.handle(message, from: web)
+            #expect(reply.unknownResource == "printer")
+            #expect(reply.outcome == nil)
+            #expect(reply.statuses?.map(\.resource.key) == Resource.defaults.map(\.key))
+        }
+        #expect(service.claims.isIdle)
+    }
+
+    @Test func theNamePeopleSeeWorksToo() {
+        let service = LampService()
+        let web = service.connect(AgentIdentity(name: "acme-web"))
+        let reply = service.handle(.request("Pixel phone", purpose: "install", wait: true), from: web)
+        #expect(reply.outcome == .granted)
+        #expect(reply.status?.resource.key == phone)
+    }
+
+    @Test func aListChangeReachesTheAgents() {
+        let service = LampService()
+        let web = service.connect(AgentIdentity(name: "acme-web"))
+        _ = service.handle(.request(browser, purpose: "a", wait: true), from: web)
+        service.setResources(Resource.defaults.filter { $0.key != browser })
+        let reply = service.handle(.status(), from: web)
+        #expect(reply.notices == [ResourceNotice(resource: browser, notice: .resourceRemoved)])
+        #expect(reply.statuses?.count == Resource.defaults.count - 1)
+    }
+
+    @Test func aLapsedHoldIsNoticedOnTheNextMessage() {
+        let clock = TestClock(Date(timeIntervalSince1970: 1_800_000_000))
+        let service = LampService(clock: { clock.now })
+        let web = service.connect(AgentIdentity(name: "acme-web"))
+        let docs = service.connect(AgentIdentity(name: "docs-site"))
+        _ = service.handle(.request(screen, purpose: "a", wait: true), from: web)
+        _ = service.handle(.request(screen, purpose: "b", wait: true), from: docs)
+        clock.now = clock.now.addingTimeInterval(11 * 60)
+        #expect(service.handle(.status(screen), from: docs).status?.youHold == true)
+        #expect(service.handle(.status(), from: web).notices == [ResourceNotice(resource: screen, notice: .holdLapsed)])
+    }
+}
+
+/// A clock a test moves by hand.
+final class TestClock: @unchecked Sendable {
+    var now: Date
+    init(_ now: Date) { self.now = now }
 }

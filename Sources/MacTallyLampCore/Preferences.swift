@@ -27,18 +27,29 @@ public enum Experiment: CaseIterable, Sendable, Identifiable {
 
 /// The settings people change, as keys and defaults, so views and the app read them the same way.
 public enum LampPreference {
-    /// How long an agent may keep the screen while others wait, in minutes.
-    public static let holdLimitMinutesKey = "HoldLimitMinutes"
-    public static let holdLimitMinutesDefault = 10
-    public static let holdLimitChoices = [5, 10, 15, 30]
-
-    public static func holdLimit(_ defaults: UserDefaults = .standard) -> TimeInterval {
-        let minutes = defaults.object(forKey: holdLimitMinutesKey) as? Int ?? holdLimitMinutesDefault
-        return TimeInterval(max(1, minutes) * 60)
-    }
-
     /// Whether the app opens at login. Only the switch in Settings changes it.
     public static let openAtLoginKey = "OpenAtLogin"
+}
+
+/// The list of resources, kept with the app's other preferences as JSON.
+public enum ResourceStore {
+    public static let key = "Resources"
+
+    /// The list. On first run, when there is none, the defaults are written as ordinary rows and
+    /// returned. A list that cannot be read is left in place, and the defaults are used until
+    /// the person saves a new one.
+    public static func load(_ defaults: UserDefaults = .standard) -> [Resource] {
+        guard let data = defaults.data(forKey: key) else {
+            save(Resource.defaults, to: defaults)
+            return Resource.defaults
+        }
+        return (try? JSONDecoder().decode([Resource].self, from: data)) ?? Resource.defaults
+    }
+
+    public static func save(_ resources: [Resource], to defaults: UserDefaults = .standard) {
+        guard let data = try? JSONEncoder().encode(resources) else { return }
+        defaults.set(data, forKey: key)
+    }
 }
 
 /// The rules for updating the app, kept apart from Sparkle so they can be tested.
@@ -51,9 +62,9 @@ public enum AppUpdates {
         return !feed.isEmpty && !key.isEmpty
     }
 
-    /// Whether the app may quit and relaunch into an update now. The claims live only in
-    /// memory, so a relaunch would drop whoever has the screen and everyone waiting.
-    public static func mayRelaunch(_ claims: ScreenClaims) -> Bool {
+    /// Whether the app may quit and relaunch into an update now. Who holds what lives only in
+    /// memory, so a relaunch would drop every hold, every line, and every Do Not Disturb switch.
+    public static func mayRelaunch(_ claims: ResourceClaims) -> Bool {
         claims.isIdle
     }
 }

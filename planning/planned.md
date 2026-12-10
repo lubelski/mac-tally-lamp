@@ -8,28 +8,12 @@ The owner agreed this on 2026-12-10, from drawings in Figma ([the views](https:/
 
 The idea: a Mac that agents share has more than one thing only one of them can use at a time. The screen is one. Sound, a browser window an agent drives, and a phone or an e-reader plugged in for testing are others. The app is one place where agents, scripts, and the person at the Mac say who is using which, and wait their turn. It stays a notice board among parties that trust each other. Nothing is locked or enforced.
 
-### Resources
+The rules, the four MCP tools, the command for scripts, and the rules behind Do Not Disturb are built, and their lines are in `decided.md`. What follows is the rest.
 
-- **The app keeps a list of resources.** Each has a name people see, a short name agents pass (`screen`, `pixel-phone`), one line that tells agents what holding it covers, how it shows (red, orange, or white), and how long an agent keeps it while others wait (a number of minutes, or no limit).
-- **Five are seeded on first run, as ordinary rows:** Screen and Sound (red, 10 minutes), Browser (orange, 10 minutes), Pixel phone and E-reader (white, no limit). Any of them can be edited or deleted, and the add menu offers a deleted one back.
-- **Only the person changes the list,** in Settings. Agents read it. Asking for a name that is not on the list is an error whose text gives the names that are.
-- **Every resource is one at a time.** Each has its own holder and its own line, with the rules the screen has today: first come first served, a hold lapses only while others wait, a session that ends lets go of everything it held and leaves every line.
-- **A session can hold or wait for more than one resource.**
+### Do Not Disturb, the switches
 
-### What agents call
-
-- **Four MCP tools replace the three screen tools:** `list_resources`, `request_resource`, `release_resource`, and `resource_status`. `request_resource` takes the resource and otherwise works as `request_screen` does: it waits inside the call, and calling it again while holding renews the hold. `resource_status` with no resource reports all of them. No copy of the app is installed anywhere, so the old tool names go without a transition.
-- **A command for scripts, beside the MCP helper in the bundle:** `mac-tally-lamp-ctl hold <resource> [--as <name>] [--purpose <text>] [--wait <seconds>] -- <command>`. It gets the resource, runs the command, and lets go when the command exits, with the command's exit code. A hold lasts only as long as its connection to the app, so a command that claimed and exited would hold nothing. That is why it wraps the work. `mac-tally-lamp-ctl status` prints who holds and waits for what.
-
-### Do Not Disturb
-
-This is how the person takes part. It replaces "Claim the Screen" and "Take the Screen".
-
-- **Each resource has a Do Not Disturb switch.** On while the resource is free: the person holds it, and agents that ask wait in line. Their hold never lapses.
-- **On while an agent holds it:** the agent keeps it and is asked to finish. It hears that on its next call. The person goes to the front of the line and gets the resource when the agent lets go. Agents already waiting keep their order behind the person.
-- **"Take now"** is offered on that line once the agent has been asked. It ends the agent's hold at once, as taking the screen does today, and the agent hears why on its next call.
-- **Off:** the person lets go, or leaves the line, and the next agent in line gets the resource.
-- **Do Not Disturb for every resource** is one switch in Settings, General. It turns every switch on. Turning it off puts each one back as it was.
+- **One switch per resource, in the menu panel** below, and **one for every resource in Settings, General.** The rules behind them are built.
+- **"Take now" is offered on a resource's line once the agent has been asked** to finish.
 
 ### What the person sees
 
@@ -58,7 +42,8 @@ Not in this version, by the owner's choice:
 - **Two agents each holding what the other waits for.** With several resources, session A can hold the screen and wait for the browser while B does the reverse. Where a hold limit is set, the lapse breaks the tie. Where it is "no limit", nothing does. Nobody has seen it happen yet.
 - **"Asked to finish" reaches an agent only when it next calls.** An agent that holds something and calls nothing never hears it. The same gap is under "Telling a waiting agent sooner" below.
 - **Whether agents let go when asked,** or whether "Take now" becomes the usual click. Only use will show.
-- **`AGENTS.md` still describes the lamp** in its product rules. The owner approves changes to that file.
+- **`AGENTS.md` still describes the lamp and the screen-only code** in its product rules and its map: `ScreenClaims` is now `ResourceClaims`, `ScreenWords.swift` is now `ResourceWords.swift`, the bundle holds `mac-tally-lamp-ctl` too, and the message format changed once without adding only optional fields. The owner approves changes to that file.
+- **Updates and the person's switches.** "Updates wait until no agent holds or waits for anything" was agreed with the views. Built for now: updates wait while anyone holds or waits for anything, the person included, since a relaunch clears every Do Not Disturb switch with the rest. Waiting only on agents would let an update turn the person's switches off without telling them.
 
 ## Before agents use it
 

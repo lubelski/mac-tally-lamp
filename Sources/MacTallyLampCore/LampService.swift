@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// The running app's state: the claims on the screen, and the socket agents reach it on.
+/// The running app's state: the resources, who holds and waits for each, and the socket agents
+/// and scripts reach it on.
 ///
 /// Every change happens on the main actor. Lines from the socket arrive on its own queue and
 /// are passed to the main queue in order, so a connection's messages and its closing are
@@ -15,16 +16,8 @@ public final class LampService {
         case failed(String)
     }
 
-    public private(set) var claims: ScreenClaims
+    public private(set) var claims: ResourceClaims
     public private(set) var serving: Serving = .stopped
-
-    public var holdLimit: TimeInterval {
-        get { claims.holdLimit }
-        set {
-            claims.holdLimit = newValue
-            changed()
-        }
-    }
 
     /// Called after every change, for what cannot observe: the lamp's panel, the updater.
     @ObservationIgnored public var onChange: (() -> Void)?
@@ -34,8 +27,8 @@ public final class LampService {
     @ObservationIgnored private var sessions: [LineSocketServer.ConnectionID: SessionID] = [:]
     @ObservationIgnored private var timer: Timer?
 
-    public init(holdLimit: TimeInterval = ScreenClaims.defaultHoldLimit, clock: @escaping @Sendable () -> Date = { Date() }) {
-        claims = ScreenClaims(holdLimit: holdLimit)
+    public init(resources: [Resource] = Resource.defaults, clock: @escaping @Sendable () -> Date = { Date() }) {
+        claims = ResourceClaims(resources: resources)
         self.clock = clock
     }
 
@@ -97,21 +90,51 @@ public final class LampService {
 
     /// Answers one message from a session. Called for each line from the socket, and by tests.
     public func handle(_ message: LampMessage, from session: SessionID) -> LampReply {
-        var outcome: RequestOutcome?
+        defer { changed() }
+        claims.expireHolds(now: now)
+        var reply = LampReply(id: message.id)
+
+        // Every kind but `hello` may name a resource. One not on the list is an error.
+        var resource: Resource?
+        if message.kind != .hello, let name = message.resource {
+            resource = claims.resolve(name)
+            if resource == nil {
+                reply.unknownResource = name
+                reply.statuses = claims.statuses(for: session)
+                reply.notices = notices(for: session)
+                return reply
+            }
+        }
+
         switch message.kind {
         case .hello:
             if let identity = message.identity { claims.identify(session, as: identity) }
-        case .request:
-            claims.expireHold(now: now)
-            outcome = claims.request(session, purpose: message.purpose ?? "", wait: message.wait ?? true, now: now)
-        case .leave:
-            claims.leave(session, now: now)
+        case .request, .leave:
+            guard let resource else {
+                reply.error = "The \(message.kind.rawValue) message needs a resource."
+                return reply
+            }
+            if message.kind == .request {
+                reply.outcome = claims.request(
+                    session, resource: resource.key, purpose: message.purpose ?? "", wait: message.wait ?? true, now: now)
+            } else {
+                claims.leave(session, resource: resource.key, now: now)
+            }
+            reply.status = claims.status(of: resource.key, for: session)
         case .status:
-            claims.expireHold(now: now)
+            if let resource {
+                reply.status = claims.status(of: resource.key, for: session)
+            } else {
+                reply.statuses = claims.statuses(for: session)
+            }
         }
-        let notice = claims.takeNotice(for: session)
-        changed()
-        return LampReply(id: message.id, outcome: outcome, status: claims.status(for: session), notice: notice)
+        reply.notices = notices(for: session)
+        return reply
+    }
+
+    private func notices(for session: SessionID) -> [ResourceNotice]? {
+        let taken = claims.takeNotices(for: session)
+        return taken.isEmpty ? nil : taken
     }
 
     /// Adds a session as a connection does, for tests and previews.
@@ -127,32 +150,45 @@ public final class LampService {
         changed()
     }
 
+    // MARK: The list
+
+    /// Replaces the list of resources, as the person at the Mac edits it in Settings.
+    public func setResources(_ resources: [Resource]) {
+        claims.setResources(resources, now: now)
+        changed()
+    }
+
     // MARK: The person at the Mac
 
-    public func claimForOperator() {
-        claims.operatorClaim(now: now)
+    public func setDoNotDisturb(_ on: Bool, for resource: String) {
+        claims.setDoNotDisturb(on, for: resource, now: now)
         changed()
     }
 
-    public func releaseForOperator() {
-        claims.operatorRelease(now: now)
+    public func takeNow(_ resource: String) {
+        claims.takeNow(resource, now: now)
         changed()
     }
 
-    public func skipHolder() {
-        claims.skipHolder(now: now)
+    public func setDoNotDisturbForAll(_ on: Bool) {
+        claims.setDoNotDisturbForAll(on, now: now)
         changed()
     }
 
-    public func removeFromLine(_ session: SessionID) {
-        claims.removeFromLine(session)
+    public func skipHolder(_ resource: String) {
+        claims.skipHolder(resource, now: now)
+        changed()
+    }
+
+    public func removeFromLine(_ session: SessionID, resource: String) {
+        claims.removeFromLine(session, resource: resource)
         changed()
     }
 
     // MARK: Time
 
     public func tick() {
-        if claims.expireHold(now: now) { changed() }
+        if claims.expireHolds(now: now) { changed() }
     }
 
     private func changed() {

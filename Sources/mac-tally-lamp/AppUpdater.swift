@@ -15,9 +15,9 @@ final class AppUpdater {
     private let controller: SPUStandardUpdaterController?
     private let delegate: Delegate
 
-    /// `claims` says who has the screen and who waits, to decide whether the app may quit and
+    /// `claims` says who holds and waits for each resource, to decide whether the app may quit and
     /// relaunch now.
-    init(info: [String: Any]? = Bundle.main.infoDictionary, claims: @escaping @MainActor () -> ScreenClaims) {
+    init(info: [String: Any]? = Bundle.main.infoDictionary, claims: @escaping @MainActor () -> ResourceClaims) {
         delegate = Delegate(claims: claims)
         guard AppUpdates.hasFeed(info) else {
             isAvailable = false
@@ -30,7 +30,7 @@ final class AppUpdater {
 
     /// A build with no feed, for previews.
     static func unavailable() -> AppUpdater {
-        AppUpdater(info: nil, claims: { ScreenClaims() })
+        AppUpdater(info: nil, claims: { ResourceClaims() })
     }
 
     /// False while a check is already running.
@@ -53,24 +53,24 @@ final class AppUpdater {
         controller?.checkForUpdates(nil)
     }
 
-    /// Installs an update that was held back because someone had the screen or was waiting.
+    /// Installs an update that was held back because someone held or waited for a resource.
     /// Called after every change to the claims.
     func installPendingUpdate() {
         delegate.installPendingUpdate()
     }
 
     private final class Delegate: NSObject, SPUUpdaterDelegate {
-        private let claims: @MainActor () -> ScreenClaims
+        private let claims: @MainActor () -> ResourceClaims
         private var pendingInstall: (() -> Void)?
 
-        init(claims: @escaping @MainActor () -> ScreenClaims) {
+        init(claims: @escaping @MainActor () -> ResourceClaims) {
             self.claims = claims
         }
 
         /// Sparkle normally installs a downloaded update when the app quits. A menu bar app
         /// stays open for weeks, so install and relaunch as soon as the update is ready. The
-        /// claims live only in memory, so while anyone has the screen or waits, the install
-        /// waits until nobody does.
+        /// claims live only in memory, so while anyone holds or waits for any resource, the
+        /// install waits until nobody does.
         func updater(
             _ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
             immediateInstallationBlock immediateInstallHandler: @escaping () -> Void
