@@ -165,69 +165,39 @@ struct GeneralSettingsView: View {
     }
 }
 
-/// Which way of connecting the Agents pane shows.
-enum ConnectionTab: String, CaseIterable, Identifiable {
-    case claudeCode
-    case otherAgents
-    case shell
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .claudeCode: "Claude Code"
-        case .otherAgents: "Other agents"
-        case .shell: "Shell"
-        }
-    }
-}
-
-/// How to connect an agent or a script, as tabs at the very top, and who is connected now.
+/// How to connect an agent or a script, one section each down the page, and who is connected now.
 struct AgentsSettingsView: View {
-    static let selectedTabKey = "SettingsAgentsTab"
-
     let service: LampService
     let helperPath: String
     let commandPath: String
-    @AppStorage(Self.selectedTabKey) private var tab: ConnectionTab = .claudeCode
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Connect with", selection: $tab) {
-                ForEach(ConnectionTab.allCases) { Text($0.title).tag($0) }
+        Form {
+            Section("Claude Code") {
+                CopyableSnippet(title: "Run this once in a terminal", text: Self.claudeCommand(helperPath))
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .padding(.top, 20)
-            Form {
-                Section {
-                    switch tab {
-                    case .claudeCode:
-                        CopyableSnippet(title: "Run this once in a terminal", text: Self.claudeCommand(helperPath))
-                    case .otherAgents:
-                        CopyableSnippet(title: "Add this to the agent\u{2019}s mcpServers settings", text: Self.serverJSON(helperPath))
-                    case .shell:
-                        CopyableSnippet(
-                            title: "Wrap a command, so it holds a resource while it runs", text: Self.shellCommand(commandPath))
+            Section("Other agents") {
+                CopyableSnippet(title: "Add this to the agent\u{2019}s mcpServers settings", text: Self.serverJSON(helperPath))
+            }
+            Section("Shell") {
+                CopyableSnippet(
+                    title: "Wrap a command, so it holds a resource while it runs", text: Self.shellCommand(commandPath))
+            }
+            Section {
+                let claims = service.claims
+                if claims.sessions.isEmpty {
+                    Text("No agent sessions are connected.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(claims.sessions.keys.sorted(), id: \.self) { session in
+                        SessionRow(claims: claims, session: session)
                     }
                 }
-                Section {
-                    let claims = service.claims
-                    if claims.sessions.isEmpty {
-                        Text("No agent sessions are connected.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(claims.sessions.keys.sorted(), id: \.self) { session in
-                            SessionRow(claims: claims, session: session)
-                        }
-                    }
-                } header: {
-                    Text("Connected now")
-                }
+            } header: {
+                Text("Connected now")
             }
-            .formStyle(.grouped)
         }
+        .formStyle(.grouped)
     }
 
     static func claudeCommand(_ helperPath: String) -> String {

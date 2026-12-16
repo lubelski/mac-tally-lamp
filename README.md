@@ -55,7 +55,7 @@ mac-tally-lamp-ctl status
 
 - `swift build` and `swift test` build the code and run the tests. The socket tests listen in the temporary folder, never the real one.
 - Run only the bundle, not `swift run`. The bundle has the `Info.plist` that keeps the app out of the Dock, and the MCP server and the command next to the app. `scripts/bundle.sh` without flags builds `build/mac-tally-lamp.app` and launches nothing.
-- `scripts/render-previews.sh` draws the menu bar dot in each state, the panel in each state, every Settings section, the Agents tabs, and the edit sheet to `build/previews`, light and dark, without opening a window. Pass another folder to draw there. The panel and the sheet live in windows the system makes, which cannot be drawn offscreen, so their content views are drawn alone. Offscreen windows are never key, so a switch that is on draws grey, not in the accent colour.
+- `scripts/render-previews.sh` draws the menu bar dot in each state, the panel in each state, every Settings section and the edit sheet to `build/previews`, light and dark, without opening a window. Pass another folder to draw there. The panel and the sheet live in windows the system makes, which cannot be drawn offscreen, so their content views are drawn alone. Offscreen windows are never key, so a switch that is on draws grey, not in the accent colour.
 - To render `main` for before pictures, add a detached worktree at `origin/main` and run its script with this worktree's `build/previews-before` as the folder, then remove that worktree.
 - `scripts/render-icon.sh` redraws the icon from `AppIconDrawing.swift`. `scripts/render-icon.sh 2` draws the other design.
 - Where things live:
