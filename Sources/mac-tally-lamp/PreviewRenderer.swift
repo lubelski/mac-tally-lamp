@@ -76,15 +76,6 @@ enum PreviewRenderer {
             }
         }
 
-        // Agents with each other tab chosen.
-        defaults.set(SettingsSection.agents.rawValue, forKey: SettingsRootView.selectedSectionKey)
-        for tab in [ConnectionTab.otherAgents, .shell] {
-            defaults.set(tab.rawValue, forKey: AgentsSettingsView.selectedTabKey)
-            save("settings-agents-\(tab.rawValue)-light", window(
-                SettingsRootView(controller: controller), size: SettingsRootView.size, now: now, defaults: defaults))
-        }
-        defaults.removeObject(forKey: AgentsSettingsView.selectedTabKey)
-
         // The sheet behind Edit…, for Browser, and for a new resource being named.
         let browser = service.claims.resource("browser")!
         let named = Resource(key: "", name: "Studio speakers", covers: "", shows: .red, holdLimitMinutes: 10)
