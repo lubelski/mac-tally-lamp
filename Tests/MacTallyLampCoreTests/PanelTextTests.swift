@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import MacTallyLampCore
@@ -101,7 +102,18 @@ import Testing
         #expect(Resource.defaults[3].settingsDetail == "pixel-phone · no hold limit")
     }
 
-    @Test func aDuplicateGetsAFreshShortName() {
+    @Test func theBadgeSymbolsOnOfferExistAndKeepAnOddOne() {
+        let choices = Resource.symbolChoices
+        #expect(Set(choices).count == choices.count)
+        #expect(Array(choices.prefix(6)) == ["display", "speaker.wave.2.fill", "globe", "smartphone", "book.closed", "circle.fill"])
+        for symbol in choices {
+            #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol)")
+        }
+        #expect(Resource.symbolChoices(keeping: "globe") == choices)
+        #expect(Resource.symbolChoices(keeping: "star.fill").last == "star.fill")
+    }
+
+        @Test func aDuplicateGetsAFreshShortName() {
         var list = Resource.defaults
         let first = list[2].duplicate(in: list)
         #expect(first.name == "Browser copy")

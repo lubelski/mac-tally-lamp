@@ -51,6 +51,20 @@ extension Resource {
     /// The hold limits Settings offers, in minutes. Nil is no limit.
     public static let holdLimitChoices: [Int?] = [5, 10, 15, 30, 60, nil]
 
+    /// The symbols the edit sheet offers for a resource's menu bar badge: the five defaults',
+    /// the plain circle new resources get, then common devices and apps.
+    public static let symbolChoices: [String] = defaults.map(\.symbol) + [fallbackSymbol] + [
+        "keyboard", "mic.fill", "headphones", "camera.fill", "video.fill", "printer.fill", "tv",
+        "laptopcomputer", "desktopcomputer", "ipad", "externaldrive.fill", "server.rack", "cpu",
+        "terminal", "gamecontroller.fill",
+    ]
+
+    /// The symbols to offer for a resource whose symbol is `current`: the usual set, with a
+    /// symbol set some other way kept on offer at the end.
+    public static func symbolChoices(keeping current: String) -> [String] {
+        symbolChoices.contains(current) ? symbolChoices : symbolChoices + [current]
+    }
+
     /// A short name made from the name people see: "Pixel phone" is `pixel-phone`.
     public static func suggestedKey(for name: String) -> String {
         let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()

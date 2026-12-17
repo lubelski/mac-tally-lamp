@@ -230,6 +230,12 @@ struct ResourceEditSheet: View {
                 TextField("Tell agents", text: $draft.covers, prompt: Text("What holding it covers, in one line"), axis: .vertical)
                     .lineLimit(3...5)
                 LookPicker(selection: $draft.shows)
+                Picker("Menu bar badge", selection: $draft.symbol) {
+                    ForEach(Resource.symbolChoices(keeping: draft.symbol), id: \.self) { symbol in
+                        Label(symbol, systemImage: symbol).tag(symbol)
+                    }
+                }
+                .fixedSize()
                 LabeledContent("An agent keeps it") {
                     HStack {
                         HoldLimitPicker(selection: $draft.holdLimitMinutes)
