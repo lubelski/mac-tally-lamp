@@ -95,6 +95,24 @@ import Testing
     }
 }
 
+@Suite struct ResourceRowTests {
+    @Test func theGreyLineGivesTheShortNameAndTheLimit() {
+        #expect(Resource.defaults[2].settingsDetail == "browser · an agent keeps it 10 minutes while others wait")
+        #expect(Resource.defaults[3].settingsDetail == "pixel-phone · no hold limit")
+    }
+
+    @Test func aDuplicateGetsAFreshShortName() {
+        var list = Resource.defaults
+        let first = list[2].duplicate(in: list)
+        #expect(first.name == "Browser copy")
+        #expect(first.key == "browser-copy")
+        #expect(first.covers == list[2].covers)
+        #expect(first.problem(in: list, replacing: nil) == nil)
+        list.append(first)
+        #expect(list[2].duplicate(in: list).key == "browser-copy-2")
+    }
+}
+
 @Suite struct MenuBarMarkTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 

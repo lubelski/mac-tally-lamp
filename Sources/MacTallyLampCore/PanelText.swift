@@ -66,6 +66,30 @@ extension Resource {
         return key
     }
 
+    /// The grey line under a row in Settings, Resources: "browser · an agent keeps it 10 minutes
+    /// while others wait", or "pixel-phone · no hold limit".
+    public var settingsDetail: String {
+        guard let minutes = holdLimitMinutes else { return "\(key) · no hold limit" }
+        return "\(key) · an agent keeps it \(PanelText.holdLimit(minutes).lowercased()) while others wait"
+    }
+
+    /// A copy to edit, for Duplicate: "Browser copy", with a short name nothing in `list` has,
+    /// such as `browser-copy`, then `browser-copy-2`.
+    public func duplicate(in list: [Resource]) -> Resource {
+        var copy = self
+        copy.name = "\(name) copy"
+        let base = Resource.suggestedKey(for: copy.name).isEmpty ? "copy" : Resource.suggestedKey(for: copy.name)
+        let taken = Set(list.map(\.key))
+        var key = base
+        var number = 2
+        while taken.contains(key) {
+            key = "\(base)-\(number)"
+            number += 1
+        }
+        copy.key = key
+        return copy
+    }
+
     /// Why this resource cannot be saved into `list` in place of the one whose short name was
     /// `replacing`, or nil when it can.
     public func problem(in list: [Resource], replacing: String?) -> String? {

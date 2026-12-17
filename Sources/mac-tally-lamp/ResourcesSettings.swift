@@ -2,8 +2,9 @@ import AppKit
 import MacTallyLampCore
 import SwiftUI
 
-/// Settings, Resources: the list as a table, each row's name, colour, and hold limit editable in
-/// place, with add, remove, and Edit… under it.
+/// Settings, Resources: the list as plain rows, each with an ellipsis menu holding Edit…,
+/// Duplicate, and Remove, and a labelled Add Resource button above it. Nothing is edited in the
+/// list itself. Every field is edited in the sheet behind Edit… and New Resource….
 ///
 /// Every row is the same kind of item. The five defaults were written as ordinary rows on first
 /// run, and the add menu offers any of them back.
@@ -16,68 +17,41 @@ struct ResourcesSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("Resources").font(.headline)
-                Text("What agents and the person take turns with. An agent asks for one by its short name.")
-                    .foregroundStyle(.secondary)
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Resources").font(.headline)
+                    Text("What agents and the person take turns with. An agent asks for one by its short name.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 16)
+                addMenu
             }
-            Table(resources, selection: $selection) {
-                TableColumn("Name") { resource in
-                    TextField("Name", text: field(resource.key, \.name))
-                        .textFieldStyle(.plain)
-                        .labelsHidden()
+            List(selection: $selection) {
+                ForEach(resources) { resource in
+                    ResourceRow(resource: resource) { action in
+                        perform(action, on: resource.key)
+                    }
+                    .tag(resource.key)
                 }
-                TableColumn("Shows as") { resource in
-                    LookPicker(selection: field(resource.key, \.shows))
-                        .labelsHidden()
-                }
-                .width(min: 100, ideal: 110, max: 130)
-                TableColumn("An agent keeps it") { resource in
-                    HoldLimitPicker(selection: field(resource.key, \.holdLimitMinutes))
-                        .labelsHidden()
-                }
-                .width(min: 120, ideal: 130, max: 150)
             }
-            .contextMenu(forSelectionType: String.self) { _ in
+            .listStyle(.bordered(alternatesRowBackgrounds: false))
+            .contextMenu(forSelectionType: String.self) { keys in
+                if let key = keys.first {
+                    ResourceRowMenuItems { perform($0, on: key) }
+                }
             } primaryAction: { keys in
                 if let key = keys.first { edit(key) }
             }
-            .frame(height: 220)
-            HStack(spacing: 8) {
-                ControlGroup {
-                    Menu {
-                        Button("New Resource…") {
-                            editing = ResourceEdit(
-                                resource: Resource(key: "", name: "", covers: "", shows: .white, holdLimitMinutes: 10),
-                                replacing: nil)
-                        }
-                        Section("Add back a default") {
-                            ForEach(Resource.defaults) { resource in
-                                Button(resource.name) { add(resource) }
-                                    .disabled(resources.contains { $0.key == resource.key })
-                            }
-                        }
-                    } label: {
-                        Label("Add", systemImage: "plus")
-                    }
-                    Button {
-                        remove()
-                    } label: {
-                        Label("Remove", systemImage: "minus")
-                    }
-                    .disabled(selection == nil)
+            .overlay {
+                if resources.isEmpty {
+                    Text("No resources. Add one with Add Resource.").foregroundStyle(.secondary)
                 }
-                .labelStyle(.iconOnly)
-                .fixedSize()
-                Button("Edit…") { if let selection { edit(selection) } }
-                    .disabled(selection == nil)
-                Spacer()
             }
             Text("While others wait, an agent keeps a resource for the time shown, and renews it by asking again. With nobody waiting, it keeps it until it lets go.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
         }
         .padding(20)
         .sheet(item: $editing) { edit in
@@ -90,19 +64,31 @@ struct ResourcesSettingsView: View {
         }
     }
 
-    /// One field of one row, written back through the controller, which keeps the list.
-    private func field<Value>(_ key: String, _ path: WritableKeyPath<Resource, Value>) -> Binding<Value> {
-        Binding(
-            get: {
-                let resource = resources.first { $0.key == key } ?? Resource.defaults[0]
-                return resource[keyPath: path]
-            },
-            set: { value in
-                var list = resources
-                guard let index = list.firstIndex(where: { $0.key == key }) else { return }
-                list[index][keyPath: path] = value
-                controller.setResources(list)
-            })
+    private var addMenu: some View {
+        Menu("Add Resource") {
+            Button("New Resource…") {
+                editing = ResourceEdit(
+                    resource: Resource(key: "", name: "", covers: "", shows: .white, holdLimitMinutes: 10),
+                    replacing: nil)
+            }
+            Section("Add back a default") {
+                ForEach(Resource.defaults) { resource in
+                    Button(resource.name) { add(resource) }
+                        .disabled(resources.contains { $0.key == resource.key })
+                }
+            }
+        }
+        .fixedSize()
+    }
+
+    private func perform(_ action: ResourceRowAction, on key: String) {
+        switch action {
+        case .edit: edit(key)
+        case .duplicate:
+            guard let resource = resources.first(where: { $0.key == key }) else { return }
+            editing = ResourceEdit(resource: resource.duplicate(in: resources), replacing: nil)
+        case .remove: remove(key)
+        }
     }
 
     private func edit(_ key: String) {
@@ -115,10 +101,11 @@ struct ResourcesSettingsView: View {
         selection = resource.key
     }
 
-    private func remove() {
-        guard let selection else { return }
-        controller.setResources(resources.filter { $0.key != selection })
-        self.selection = nil
+    /// Takes a resource off the list. Whoever holds it or waits for it hears so on their next
+    /// call, as `ResourceClaims.setResources` has it.
+    private func remove(_ key: String) {
+        controller.setResources(resources.filter { $0.key != key })
+        if selection == key { selection = nil }
     }
 
     private func save(_ resource: Resource, replacing: String?) {
@@ -133,6 +120,57 @@ struct ResourcesSettingsView: View {
     }
 }
 
+enum ResourceRowAction {
+    case edit, duplicate, remove
+}
+
+/// Edit…, Duplicate, and Remove, for the row's ellipsis menu and its context menu.
+struct ResourceRowMenuItems: View {
+    let perform: (ResourceRowAction) -> Void
+
+    var body: some View {
+        Button("Edit…") { perform(.edit) }
+        Button("Duplicate") { perform(.duplicate) }
+        Divider()
+        Button("Remove", role: .destructive) { perform(.remove) }
+    }
+}
+
+/// One resource in the list: its colour, its name, and a grey line with its short name and hold
+/// limit, then the ellipsis menu.
+struct ResourceRow: View {
+    let resource: Resource
+    let perform: (ResourceRowAction) -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(nsImage: MenuBarDot.swatch(resource.shows))
+                .accessibilityLabel(resource.shows.title)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(resource.name).lineLimit(1)
+                Text(resource.settingsDetail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Menu {
+                ResourceRowMenuItems(perform: perform)
+            } label: {
+                Image(systemName: "ellipsis")
+                    .accessibilityLabel("Actions for \(resource.name)")
+            }
+            .menuStyle(.button)
+            .buttonStyle(.borderless)
+            .menuIndicator(.hidden)
+            .fixedSize()
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+    }
+}
+
 /// A resource being edited in the sheet, or a new one when `replacing` is nil.
 struct ResourceEdit: Identifiable {
     var resource: Resource
@@ -141,7 +179,8 @@ struct ResourceEdit: Identifiable {
     var id: String { replacing ?? "new" }
 }
 
-/// The sheet behind Edit… and New Resource…: every field of one resource.
+/// The sheet behind Edit…, Duplicate, and New Resource…: every field of one resource. Nothing
+/// changes until Save.
 struct ResourceEditSheet: View {
     static let width: CGFloat = 480
 
@@ -178,8 +217,8 @@ struct ResourceEditSheet: View {
                     .onChange(of: draft.name) { _, name in
                         if keyFollowsName { draft.key = Resource.suggestedKey(for: name) }
                     }
-                LabeledContent("Agents call it") {
-                    TextField("Agents call it", text: Binding(
+                LabeledContent("Short name agents pass") {
+                    TextField("Short name agents pass", text: Binding(
                         get: { draft.key },
                         set: {
                             keyFollowsName = false
@@ -204,7 +243,7 @@ struct ResourceEditSheet: View {
             .padding(20)
             Divider()
             HStack {
-                // Room for the reason Done is off, in every state, so the buttons stay put.
+                // Room for the reason Save is off, in every state, so the buttons stay put.
                 Text(problem ?? " ")
                     .font(.callout)
                     .foregroundStyle(.secondary)
@@ -212,7 +251,7 @@ struct ResourceEditSheet: View {
                 Spacer()
                 Button("Cancel", action: cancel)
                     .keyboardShortcut(.cancelAction)
-                Button("Done") { done(draft) }
+                Button("Save") { done(draft) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(problem != nil)
             }

@@ -11,6 +11,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
     case general
     case resources
     case agents
+    case guidance
     case experiments
     case debugging
 
@@ -21,6 +22,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: "General"
         case .resources: "Resources"
         case .agents: "Agents"
+        case .guidance: "Guidance"
         case .experiments: "Experiments"
         case .debugging: "Debugging"
         }
@@ -31,6 +33,7 @@ enum SettingsSection: String, CaseIterable, Identifiable {
         case .general: "gearshape"
         case .resources: "list.bullet"
         case .agents: "person.2.wave.2"
+        case .guidance: "text.book.closed"
         case .experiments: "flask"
         case .debugging: "ladybug"
         }
@@ -85,6 +88,7 @@ struct SettingsRootView: View {
         case .agents:
             AgentsSettingsView(
                 service: controller.service, helperPath: controller.helperPath, commandPath: controller.commandPath)
+        case .guidance: GuidanceSettingsView(service: controller.service)
         case .experiments: ExperimentsSettingsView()
         case .debugging: DebuggingSettingsView(service: controller.service, dataFolder: controller.dataFolder)
         }

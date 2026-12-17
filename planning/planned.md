@@ -19,6 +19,7 @@ Not in this version, by the owner's choice:
 - **Do Not Disturb for every resource, in the menu.**
 - **Schedules, budgets** for memory and processor, **and a view of which sessions are active or idle.**
 - **Yellow** as a fourth colour, and settings that only tune.
+- **Editing the guidance.** A Default/Custom switch on Settings, Guidance that makes About sharing and the rules editable, with Restore Default, while the list stays written from Resources. Read-only was chosen for now (2026-12-16).
 
 ### Open in this design
 
@@ -32,7 +33,7 @@ Not in this version, by the owner's choice:
 
 These need the owner, since each changes live configuration on the Mac.
 
-- **Try it once.** Nobody has launched the app yet. Check the dot on a real menu bar, light and dark, that the panel opens and closes on a click and does not take focus from the app in front until a control in it is used, that its switches and Take now work, that Settings opens in front, and that the Resources table edits in place.
+- **Try it once.** Nobody has launched the app yet. Check the dot on a real menu bar, light and dark, that the panel opens and closes on a click and does not take focus from the app in front until a control in it is used, that its switches, Take now, and Check for Updates… work, that Settings opens in front, and that the Resources row menus and the edit sheet work.
 - **Add the MCP server for every agent.** For Claude Code, `claude mcp add --scope user` with the helper in the installed app (the README has the command). Other agents need their own entries.
 - **Tell agents the rule in `~/dev/AGENTS.md`**, so a session asks for the screen even when it does not think to look at the server's instructions.
 - **Join the release poller:** a `[repo mac-tally-lamp]` section in `mac-app-release-poller/config.ini`, then its "Adding a repo" steps. Until then a push to `main` ships nothing.

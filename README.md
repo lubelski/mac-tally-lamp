@@ -30,7 +30,7 @@ Settings, Agents shows this command with the app's real path, and the entry for 
 | `release_resource` | Gives a resource back, or leaves its line. |
 | `resource_status` | Says who holds a resource and who is waiting, or every resource when none is named. Changes nothing. |
 
-A session holds or waits for each resource on its own, and can wait for two at once with two calls. Its name, from its folder or the `name` it gives, is the same for all of them. The server also gives agents the rules when they connect: ask before using a resource, give it back right away, never use one someone else holds, and finish soon when the person at the Mac asks.
+A session holds or waits for each resource on its own, and can wait for two at once with two calls. Its name, from its folder or the `name` it gives, is the same for all of them. When an agent connects, the server gives it the list of resources, with what each covers and its hold limit, and the rules: ask before using a resource, give it back right away, never use one someone else holds, and finish soon when the person at the Mac asks. Settings, Guidance shows that text.
 
 ## Scripts
 
@@ -47,7 +47,9 @@ mac-tally-lamp-ctl status
 
 - `scripts/bundle.sh --install` builds the app, moves it to `~/Applications`, and launches it. An agent's MCP server also starts the app in the background if it is not running.
 - The menu bar item grows by one badge as an agent takes a resource and shrinks as it lets go. The item grows from its left edge, so the badges to the right of a new one stay where they were. A ring with a stroke through it means agents cannot reach the app, because its socket failed.
-- Settings, Resources edits the list: each row's name, colour, and hold limit in place, and every field, including the short name agents pass and the line that tells them what it covers, in the sheet behind Edit…. The add menu makes a new resource or adds back one of the five defaults. Settings, General has Do Not Disturb for every resource, which turns every switch on and, when turned off, puts each back as it was.
+- Settings, Resources lists the resources as plain rows. Each row's ellipsis menu has Edit…, Duplicate, and Remove, and Edit… opens a sheet with every field: the name, the short name agents pass, the line that tells them what it covers, its colour, and its hold limit. Nothing changes until Save. Add Resource, above the list, makes a new resource or adds back one of the five defaults. Settings, General has Do Not Disturb for every resource, which turns every switch on and, when turned off, puts each back as it was.
+- Settings, Guidance shows, read-only, the whole text an agent reads when it connects: a paragraph about sharing, the resources written from the list, and the rules.
+- The panel has Check for Updates… under Settings…. Only a release build can update itself, so in any other build it is turned off.
 - While others wait, an agent keeps a resource for its hold limit after it last asked, then the next in line gets it. The screen, sound, and browser have 10 minutes, and the phone and e-reader have no limit. With nobody waiting, an agent keeps it until it lets go.
 - The app keeps the list of resources with its preferences, and its socket, which the MCP servers and the command connect to, in `~/Library/Application Support/mac-tally-lamp/`. Who holds what lives in memory, so quitting the app clears it.
 
@@ -55,15 +57,16 @@ mac-tally-lamp-ctl status
 
 - `swift build` and `swift test` build the code and run the tests. The socket tests listen in the temporary folder, never the real one.
 - Run only the bundle, not `swift run`. The bundle has the `Info.plist` that keeps the app out of the Dock, and the MCP server and the command next to the app. `scripts/bundle.sh` without flags builds `build/mac-tally-lamp.app` and launches nothing.
-- `scripts/render-previews.sh` draws the menu bar item in each state for both choices of "Menu bar shows" (`menu-bar-light.png`, `menu-bar-dark.png`), the panel in each state, every Settings section and the edit sheet to `build/previews`, light and dark, without opening a window. Pass another folder to draw there. The panel and the sheet live in windows the system makes, which cannot be drawn offscreen, so their content views are drawn alone. Offscreen windows are never key, so a switch that is on draws grey, not in the accent colour.
-- To render `main` for before pictures, add a detached worktree at `origin/main` and run its script with this worktree's `build/previews-before` as the folder, then remove that worktree.
+- `scripts/render-previews.sh` draws the menu bar item in each state for both choices of "Menu bar shows" (`menu-bar-light.png`, `menu-bar-dark.png`), the panel in each state, every Settings section, Guidance again as one whole page since the pane scrolls, and the edit sheet for an existing, a new, and a duplicated resource, to `build/previews`, light and dark, without opening a window. Pass another folder to draw there. The panel and the sheet live in windows the system makes, which cannot be drawn offscreen, so their content views are drawn alone. Offscreen windows are never key, so a switch that is on draws grey, not in the accent colour.
+- To render `main` for before pictures, add a detached worktree at `origin/main` and run its script with this worktree's `build/previews-before` as the folder, then remove that worktree. An open menu cannot be drawn offscreen, so the renders show the Resources rows with their menus closed.
 - `scripts/render-icon.sh` redraws the icon from `AppIconDrawing.swift`. `scripts/render-icon.sh 2` draws the other design.
 - Where things live:
   - `Sources/MacTallyLampCore`: `Resource.swift` is the list and its five defaults. `ResourceClaims.swift` holds every rule: holders, lines, lapses, and Do Not Disturb. `LampService.swift` runs them on the main actor and answers the socket. `LampWire.swift` is the message format. `Preferences.swift` stores the list.
-  - `Sources/MacTallyLampMCP`: `MCPServer.swift` is the four tools and the server's instructions. `ResourceWords.swift` is every sentence an agent reads, with tests in `Tests/MacTallyLampMCPTests`.
+  - `Sources/MacTallyLampCore/AgentGuidance.swift`: the text an agent reads when it connects. The MCP server sends it and Settings, Guidance shows it, so change it there.
+  - `Sources/MacTallyLampMCP`: `MCPServer.swift` is the four tools. `ResourceWords.swift` is every sentence the tools answer with, with tests in `Tests/MacTallyLampMCPTests`. The helper reads the list for its instructions from the app's preferences, through `ResourceStore.appList()`, so connecting never starts the app.
   - `Sources/MacTallyLampCtl` and `Sources/mac-tally-lamp-ctl`: the command's arguments, and holding a resource around a child process.
   - `Sources/MacTallyLampCore/PanelText.swift`: the panel's status lines, the session roles in Settings, and which badges the menu bar shows, with tests. Each resource's symbol is `Resource.symbol`, an SF Symbols name. To check a symbol name exists on this macOS, `NSImage(systemSymbolName:accessibilityDescription:)` returns nil for one that does not. A test does that for every symbol shipped. `MenuBarDot.swift` draws the badges as one image, which the menu bar label shows as it is.
-  - `Sources/mac-tally-lamp`: `MenuBarDot.swift` draws the item, `ResourcePanel.swift` is the panel, `SettingsWindow.swift` and `ResourcesSettings.swift` are Settings, and `PreviewRenderer.swift` draws them all offscreen.
+  - `Sources/mac-tally-lamp`: `MenuBarDot.swift` draws the item, `ResourcePanel.swift` is the panel, `SettingsWindow.swift`, `ResourcesSettings.swift`, and `GuidanceSettings.swift` are Settings, and `PreviewRenderer.swift` draws them all offscreen.
 - A debug `mac-tally-lamp-ctl` from `swift build` sits outside a bundle, so it cannot start the app. With `--data-folder` pointing at an empty folder, it shows its errors and exit codes without touching anything.
 - [AGENTS.md](AGENTS.md) has the rules for changing this repo, and [planning/](planning/decided.md) records what is decided and what is open.
 

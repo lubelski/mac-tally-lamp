@@ -3,7 +3,7 @@ import MacTallyLampCore
 import SwiftUI
 
 /// What the menu bar item opens: one line per resource with a Do Not Disturb switch, then
-/// Settings and Quit.
+/// Settings, Check for Updates, and Quit.
 ///
 /// A panel rather than a menu, because a standard menu cannot hold a switch on each line. The
 /// shape is the app's own. What is inside it is the system's: switches, a button, and text.
@@ -12,6 +12,10 @@ struct ResourcePanel: View {
     static let sideInset: CGFloat = 14
 
     let service: LampService
+    /// Checks for updates. A build that cannot update itself shows the item turned off.
+    let updater: AppUpdater
+    /// Shows Check for Updates as a release build would, for `--render-previews`.
+    var showsUpdatesForPreview = false
     @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
 
@@ -48,6 +52,13 @@ struct ResourcePanel: View {
                     openSettings()
                 }
                 .keyboardShortcut(",")
+                PanelMenuItem(title: "Check for Updates…", shortcut: "") {
+                    dismiss()
+                    // Sparkle's window comes forward only if the app is active.
+                    NSApp.activate()
+                    updater.checkForUpdates()
+                }
+                .disabled(!(updater.isAvailable || showsUpdatesForPreview))
                 PanelMenuItem(title: "Quit Tally Lamp", shortcut: "⌘Q") { NSApp.terminate(nil) }
                     .keyboardShortcut("q")
             }
@@ -153,6 +164,7 @@ struct PanelMenuItem: View {
     let shortcut: String
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         Button(action: action) {
@@ -161,7 +173,7 @@ struct PanelMenuItem: View {
                 Spacer()
                 Text(shortcut).foregroundStyle(hovering ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.secondary))
             }
-            .foregroundStyle(hovering ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .foregroundStyle(hovering ? AnyShapeStyle(.white) : isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
             .contentShape(Rectangle())
@@ -171,6 +183,6 @@ struct PanelMenuItem: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, ResourcePanel.sideInset - 8)
-        .onHover { hovering = $0 }
+        .onHover { hovering = $0 && isEnabled }
     }
 }

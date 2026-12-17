@@ -153,7 +153,7 @@ public enum ResourceWords {
 
     // MARK: Pieces
 
-    static let emptyList = "The person at the Mac has listed no resources, so there is nothing to ask for. Ask them before you use the screen or anything else shared."
+    static let emptyList = AgentGuidance.emptyList
 
     /// How the answers name a resource: its short name, in backticks.
     public static func label(_ resource: Resource) -> String {

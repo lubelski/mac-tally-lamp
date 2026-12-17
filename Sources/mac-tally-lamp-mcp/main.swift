@@ -34,7 +34,10 @@ let lamp = LampConnection(socketPath: socket.path, identity: identity, launchApp
     return AppLauncher.launch(app, arguments: dataOverride.map { [AppPaths.dataFolderArgument, $0.path] } ?? [])
 })
 let standardOutput = StandardOutput()
-let server = MCPServer(lamp: lamp, version: version, output: { standardOutput.write($0) })
+// The instructions carry the list as the app last saved it, read from its preferences, so an
+// agent that connects does not start the app or show as a session before it asks for anything.
+let server = MCPServer(
+    lamp: lamp, version: version, output: { standardOutput.write($0) }, resources: { ResourceStore.appList() })
 
 for try await line in FileHandle.standardInput.bytes.lines {
     await server.receive(line)

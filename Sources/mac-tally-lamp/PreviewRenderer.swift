@@ -57,7 +57,8 @@ enum PreviewRenderer {
         for (name, service) in Sample.panelStates() {
             for (look, appearance) in looks {
                 save("panel-\(name)-\(look)", fitted(
-                    ResourcePanel(service: service), width: ResourcePanel.width, now: now, defaults: defaults,
+                    ResourcePanel(service: service, updater: .unavailable(), showsUpdatesForPreview: true),
+                    width: ResourcePanel.width, now: now, defaults: defaults,
                     appearance: appearance))
             }
         }
@@ -76,12 +77,13 @@ enum PreviewRenderer {
             }
         }
 
-        // The sheet behind Edit…, for Browser, and for a new resource being named.
+        // The sheet behind Edit…, for Browser, for a new resource being named, and for Duplicate.
         let browser = service.claims.resource("browser")!
         let named = Resource(key: "", name: "Studio speakers", covers: "", shows: .red, holdLimitMinutes: 10)
         for (name, edit) in [
             ("browser", ResourceEdit(resource: browser, replacing: browser.key)),
             ("new", ResourceEdit(resource: named, replacing: nil)),
+            ("duplicate", ResourceEdit(resource: browser.duplicate(in: service.claims.resources), replacing: nil)),
         ] {
             for (look, appearance) in looks {
                 save("settings-resources-sheet-\(name)-\(look)", fitted(
@@ -96,6 +98,13 @@ enum PreviewRenderer {
             GeneralSettingsView(service: service, updater: .unavailable(), showsUpdatesForPreview: true)
                 .frame(width: detailWidth),
             size: CGSize(width: detailWidth, height: 420), now: now, defaults: defaults))
+
+        // Guidance as one long page, since the pane scrolls.
+        for (look, appearance) in looks {
+            save("settings-guidance-whole-page-\(look)", fitted(
+                GuidanceSettingsView(service: service, scrolls: false), width: detailWidth, now: now, defaults: defaults,
+                appearance: appearance))
+        }
 
         for url in written { print(url.path) }
     }
