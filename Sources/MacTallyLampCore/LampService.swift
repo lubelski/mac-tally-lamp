@@ -24,7 +24,8 @@ public final class LampService {
 
     @ObservationIgnored private let clock: @Sendable () -> Date
     @ObservationIgnored private var server: LineSocketServer?
-    @ObservationIgnored private var sessions: [LineSocketServer.ConnectionID: SessionID] = [:]
+    /// Each socket connection's connection in the claims, once it has said who it is.
+    @ObservationIgnored private var connections: [LineSocketServer.ConnectionID: ConnectionID] = [:]
     @ObservationIgnored private var timer: Timer?
 
     public init(resources: [Resource] = Resource.defaults, clock: @escaping @Sendable () -> Date = { Date() }) {
@@ -43,7 +44,7 @@ public final class LampService {
             try FileManager.default.createDirectory(
                 at: socket.deletingLastPathComponent(), withIntermediateDirectories: true)
             server = try LineSocketServer(path: socket.path, handlers: .init(
-                opened: { id in DispatchQueue.main.async { MainActor.assumeIsolated { self.opened(id) } } },
+                opened: { _ in },
                 line: { id, line in DispatchQueue.main.async { MainActor.assumeIsolated { self.received(line, on: id) } } },
                 closed: { id in DispatchQueue.main.async { MainActor.assumeIsolated { self.closed(id) } } }))
             serving = .serving(path: socket.path)
@@ -64,16 +65,22 @@ public final class LampService {
         serving = .stopped
     }
 
-    private func opened(_ id: LineSocketServer.ConnectionID) {
-        sessions[id] = claims.connect(AgentIdentity(name: AgentIdentity.unnamed))
-        changed()
-    }
-
+    /// The first message on a connection joins it to its session: a `hello` by the session key
+    /// it gives, and anything else as a session of its own, as a helper that never says who it
+    /// is would be.
     private func received(_ line: String, on id: LineSocketServer.ConnectionID) {
-        guard let session = sessions[id] else { return }
         let reply: LampReply
         do {
-            reply = handle(try LampWire.decode(LampMessage.self, from: line), from: session)
+            let message = try LampWire.decode(LampMessage.self, from: line)
+            let connection: ConnectionID
+            if let known = connections[id] {
+                connection = known
+            } else {
+                let identity = message.kind == .hello ? message.identity : nil
+                connection = claims.connect(identity ?? AgentIdentity(name: AgentIdentity.unnamed))
+                connections[id] = connection
+            }
+            reply = handle(message, from: connection)
         } catch {
             reply = LampReply(id: 0, error: "Could not read the message: \(error.localizedDescription)")
         }
@@ -81,15 +88,16 @@ public final class LampService {
     }
 
     private func closed(_ id: LineSocketServer.ConnectionID) {
-        guard let session = sessions.removeValue(forKey: id) else { return }
-        claims.disconnect(session, now: now)
+        guard let connection = connections.removeValue(forKey: id) else { return }
+        claims.disconnect(connection, now: now)
         changed()
     }
 
     // MARK: Messages
 
-    /// Answers one message from a session. Called for each line from the socket, and by tests.
-    public func handle(_ message: LampMessage, from session: SessionID) -> LampReply {
+    /// Answers one message from a connection. Called for each line from the socket, and by
+    /// tests.
+    public func handle(_ message: LampMessage, from session: ConnectionID) -> LampReply {
         defer { changed() }
         claims.expireHolds(now: now)
         var reply = LampReply(id: message.id)
@@ -108,7 +116,7 @@ public final class LampService {
 
         switch message.kind {
         case .hello:
-            if let identity = message.identity { claims.identify(session, as: identity) }
+            if let identity = message.identity { claims.identify(session, as: identity, now: now) }
         case .request, .leave:
             guard let resource else {
                 reply.error = "The \(message.kind.rawValue) message needs a resource."
@@ -132,20 +140,20 @@ public final class LampService {
         return reply
     }
 
-    private func notices(for session: SessionID) -> [ResourceNotice]? {
+    private func notices(for session: ConnectionID) -> [ResourceNotice]? {
         let taken = claims.takeNotices(for: session)
         return taken.isEmpty ? nil : taken
     }
 
-    /// Adds a session as a connection does, for tests and previews.
-    public func connect(_ identity: AgentIdentity) -> SessionID {
+    /// Adds a connection, joining its session by key, for tests and previews.
+    public func connect(_ identity: AgentIdentity) -> ConnectionID {
         let session = claims.connect(identity)
         changed()
         return session
     }
 
-    /// Removes a session as a closed connection does, for tests and previews.
-    public func disconnect(_ session: SessionID) {
+    /// Closes a connection, for tests and previews.
+    public func disconnect(_ session: ConnectionID) {
         claims.disconnect(session, now: now)
         changed()
     }

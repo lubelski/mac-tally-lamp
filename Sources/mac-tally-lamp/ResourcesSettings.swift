@@ -236,6 +236,7 @@ struct ResourceEditSheet: View {
                     }
                 }
                 .fixedSize()
+                SharingPicker(shared: $draft.shared, advised: $draft.advisedHolders)
                 LabeledContent("An agent keeps it") {
                     HStack {
                         HoldLimitPicker(selection: $draft.holdLimitMinutes)
@@ -264,6 +265,36 @@ struct ResourceEditSheet: View {
             .padding(20)
         }
         .frame(width: Self.width)
+    }
+}
+
+/// One at a time, or shared with an optional advised number. The advised number's row is
+/// always there, turned off for one at a time, so the sheet does not change height.
+struct SharingPicker: View {
+    @Binding var shared: Bool
+    @Binding var advised: Int?
+
+    var body: some View {
+        Picker("Agents hold it", selection: $shared) {
+            Text("One at a time").tag(false)
+            Text("Shared").tag(true)
+        }
+        .pickerStyle(.radioGroup)
+        .horizontalRadioGroupLayout()
+        LabeledContent("Advised number") {
+            HStack {
+                Picker("Advised number", selection: $advised) {
+                    ForEach(Resource.advisedHoldersChoices(keeping: advised), id: \.self) { number in
+                        Text(number.map { "\($0) at once" } ?? "None").tag(number)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+                Text(shared ? "advice, not a limit" : "for shared ones only")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .disabled(!shared)
     }
 }
 

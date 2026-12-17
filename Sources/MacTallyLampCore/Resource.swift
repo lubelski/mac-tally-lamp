@@ -21,9 +21,10 @@ public enum ResourceLook: String, Codable, Sendable, CaseIterable, Comparable {
     }
 }
 
-/// One thing on this Mac that only one party can use at a time, such as the screen, sound, a
-/// browser an agent drives, or a phone plugged in for testing. Only the person at the Mac changes
-/// the list, in Settings. Agents read it.
+/// One thing on this Mac that parties take turns with, such as the screen, sound, a browser an
+/// agent drives, or a phone plugged in for testing. Most are one at a time. A shared one can be
+/// held by several sessions at once. Only the person at the Mac changes the list, in Settings.
+/// Agents read it.
 public struct Resource: Codable, Sendable, Equatable, Hashable, Identifiable {
     /// The short name agents pass, such as `screen` or `pixel-phone`.
     public var key: String
@@ -36,12 +37,18 @@ public struct Resource: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var holdLimitMinutes: Int?
     /// The system symbol (SF Symbols) its badge in the menu bar holds, such as `display`.
     public var symbol: String
+    /// Several sessions may hold it at once. False, the default, is one at a time: one holder
+    /// and a line.
+    public var shared: Bool
+    /// For a shared resource, how many sessions should hold it at once, or nil for no number.
+    /// Advisory: a request past it is still granted, and told it is over.
+    public var advisedHolders: Int?
 
     public var id: String { key }
 
     public init(
         key: String, name: String, covers: String, shows: ResourceLook, holdLimitMinutes: Int?,
-        symbol: String = Resource.fallbackSymbol
+        symbol: String = Resource.fallbackSymbol, shared: Bool = false, advisedHolders: Int? = nil
     ) {
         self.key = key
         self.name = name
@@ -49,10 +56,18 @@ public struct Resource: Codable, Sendable, Equatable, Hashable, Identifiable {
         self.shows = shows
         self.holdLimitMinutes = holdLimitMinutes
         self.symbol = symbol
+        self.shared = shared
+        self.advisedHolders = advisedHolders
     }
 
     private enum CodingKeys: String, CodingKey {
-        case key, name, covers, shows, holdLimitMinutes, symbol
+        case key, name, covers, shows, holdLimitMinutes, symbol, shared, advisedHolders
+    }
+
+    /// Whether `count` sessions holding it is past its advised number.
+    public func isOverAdvised(_ count: Int) -> Bool {
+        guard shared, let advisedHolders else { return false }
+        return count > advisedHolders
     }
 
     /// A list saved before resources had a symbol gets one: a shipped default its own, by short
@@ -65,6 +80,21 @@ public struct Resource: Codable, Sendable, Equatable, Hashable, Identifiable {
         shows = try container.decode(ResourceLook.self, forKey: .shows)
         holdLimitMinutes = try container.decodeIfPresent(Int.self, forKey: .holdLimitMinutes)
         symbol = try container.decodeIfPresent(String.self, forKey: .symbol) ?? Self.defaultSymbol(forKey: key)
+        // A list saved before shared resources is one at a time throughout.
+        shared = try container.decodeIfPresent(Bool.self, forKey: .shared) ?? false
+        advisedHolders = shared ? try container.decodeIfPresent(Int.self, forKey: .advisedHolders) : nil
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(key, forKey: .key)
+        try container.encode(name, forKey: .name)
+        try container.encode(covers, forKey: .covers)
+        try container.encode(shows, forKey: .shows)
+        try container.encodeIfPresent(holdLimitMinutes, forKey: .holdLimitMinutes)
+        try container.encode(symbol, forKey: .symbol)
+        try container.encode(shared, forKey: .shared)
+        if shared { try container.encodeIfPresent(advisedHolders, forKey: .advisedHolders) }
     }
 
     /// The symbol a resource gets when none was chosen: a plain filled circle.

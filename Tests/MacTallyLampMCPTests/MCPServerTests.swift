@@ -8,9 +8,14 @@ let browser = "browser"
 let phone = "pixel-phone"
 
 /// Stands in for the socket: passes each message straight to a service, as one session.
+extension ResourceClaims {
+    /// The session a connection belongs to, for tests.
+    subscript(_ connection: ConnectionID) -> SessionID { session(of: connection) ?? SessionID(-1) }
+}
+
 struct ServiceLamp: LampConnecting {
     let service: LampService
-    let session: SessionID
+    let session: ConnectionID
 
     func send(_ message: LampMessage) async throws -> LampReply {
         await MainActor.run { service.handle(message, from: session) }
@@ -18,7 +23,7 @@ struct ServiceLamp: LampConnecting {
 
     func setClient(_ client: String?) async {
         await MainActor.run {
-            var identity = service.claims.sessions[session] ?? AgentIdentity(name: "agent")
+            var identity = service.claims.connections[session]?.identity ?? AgentIdentity(name: "agent")
             identity.client = client
             _ = service.handle(.hello(identity), from: session)
         }
@@ -26,7 +31,7 @@ struct ServiceLamp: LampConnecting {
 
     func setName(_ name: String) async {
         await MainActor.run {
-            var identity = service.claims.sessions[session] ?? AgentIdentity(name: "agent")
+            var identity = service.claims.connections[session]?.identity ?? AgentIdentity(name: "agent")
             identity.name = name
             _ = service.handle(.hello(identity), from: session)
         }
@@ -67,7 +72,7 @@ final class Lines: @unchecked Sendable {
     let service = LampService()
     let lines = Lines()
 
-    func server(as name: String = "acme-web", lamp: LampConnecting? = nil) -> (MCPServer, SessionID) {
+    func server(as name: String = "acme-web", lamp: LampConnecting? = nil) -> (MCPServer, ConnectionID) {
         let session = service.connect(AgentIdentity(name: name))
         let server = MCPServer(
             lamp: lamp ?? ServiceLamp(service: service, session: session), version: "1.0",
@@ -87,7 +92,7 @@ final class Lines: @unchecked Sendable {
     }
 
     /// `docs-site` holds the resource.
-    func docsHolds(_ resource: String, purpose: String = "screenshot") -> SessionID {
+    func docsHolds(_ resource: String, purpose: String = "screenshot") -> ConnectionID {
         let other = service.connect(AgentIdentity(name: "docs-site"))
         _ = service.handle(.request(resource, purpose: purpose, wait: true), from: other)
         return other
@@ -104,7 +109,7 @@ final class Lines: @unchecked Sendable {
             #expect(instructions.contains(tool))
         }
         #expect(instructions == AgentGuidance.text(resources: service.claims.resources))
-        #expect(service.claims.sessions[session]?.client == "claude-code 2.1.0")
+        #expect(service.claims.sessions[service.claims[session]]?.client == "claude-code 2.1.0")
 
         await server.receive(#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2099-01-01"}}"#)
         #expect(try await lines.response(2)["result"]?["protocolVersion"] == .string(MCPServer.protocolVersions[0]))
@@ -168,7 +173,7 @@ final class Lines: @unchecked Sendable {
         let result = try await call(server, id: 1, tool: "request_resource", ["resource": "screen", "purpose": "check Settings"])
         #expect(result.text.hasPrefix("You hold `screen`. Use it, then call release_resource right away"))
         #expect(!result.isError)
-        #expect(service.claims.turn(screen).holdingSession == session)
+        #expect(service.claims.turn(screen).holdingSession == service.claims[session])
     }
 
     @Test func askingAgainRenews() async throws {
@@ -206,13 +211,13 @@ final class Lines: @unchecked Sendable {
         ]
         await server.receive(request.line())
         try await Task.sleep(for: .milliseconds(100))
-        #expect(service.claims.turn(screen).position(of: session) == 1)
+        #expect(service.claims.turn(screen).position(of: service.claims[session]) == 1)
         service.disconnect(other)
 
         let text = try await lines.response(1)["result"]?["content"]?.firstText ?? ""
         // The wait was under a second, which the answer leaves out.
         #expect(text.hasPrefix("You hold `screen`. Use it"))
-        #expect(service.claims.turn(screen).holdingSession == session)
+        #expect(service.claims.turn(screen).holdingSession == service.claims[session])
     }
 
     @Test func oneSessionWaitsForTwoResourcesAtOnce() async throws {
@@ -222,18 +227,18 @@ final class Lines: @unchecked Sendable {
         await server.receive(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"request_resource","arguments":{"resource":"screen","purpose":"check"}}}"#)
         await server.receive(#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"request_resource","arguments":{"resource":"browser","purpose":"check"}}}"#)
         try await Task.sleep(for: .milliseconds(100))
-        #expect(service.claims.waitedFor(by: session) == [screen, browser])
+        #expect(service.claims.waitedFor(by: service.claims[session]) == [screen, browser])
 
         // The browser comes first. The screen's call keeps waiting.
         _ = service.handle(.leave(browser), from: other)
         let browserText = try await lines.response(2)["result"]?["content"]?.firstText ?? ""
         #expect(browserText.hasPrefix("You hold `browser`."))
-        #expect(service.claims.waitedFor(by: session) == [screen])
+        #expect(service.claims.waitedFor(by: service.claims[session]) == [screen])
 
         service.disconnect(other)
         let screenText = try await lines.response(1)["result"]?["content"]?.firstText ?? ""
         #expect(screenText.hasPrefix("You hold `screen`."))
-        #expect(service.claims.held(by: session) == [screen, browser])
+        #expect(service.claims.held(by: service.claims[session]) == [screen, browser])
     }
 
     @Test func notWaitingLeavesTheAgentOutOfLine() async throws {
@@ -259,11 +264,11 @@ final class Lines: @unchecked Sendable {
         let (server, session) = server()
         await server.receive(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"request_resource","arguments":{"resource":"screen","purpose":"check"}}}"#)
         try await Task.sleep(for: .milliseconds(100))
-        #expect(service.claims.turn(screen).position(of: session) == 1)
+        #expect(service.claims.turn(screen).position(of: service.claims[session]) == 1)
 
         await server.receive(#"{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}"#)
         await server.finishRunning()
-        #expect(service.claims.turn(screen).position(of: session) == nil)
+        #expect(service.claims.turn(screen).position(of: service.claims[session]) == nil)
         #expect(lines.all.allSatisfy { $0["id"] != .number(1) })
     }
 
@@ -272,7 +277,7 @@ final class Lines: @unchecked Sendable {
         let (server, session) = server()
         await server.receive(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"request_resource","arguments":{"resource":"screen","purpose":"check"}}}"#)
         try await Task.sleep(for: .milliseconds(100))
-        service.removeFromLine(session, resource: screen)
+        service.removeFromLine(service.claims[session], resource: screen)
         let text = try await lines.response(1)["result"]?["content"]?.firstText ?? ""
         #expect(text.hasPrefix("The person at the Mac took you out of the line for `screen`."))
         #expect(text.contains("You are out of the line for `screen`"))
@@ -305,7 +310,7 @@ final class Lines: @unchecked Sendable {
         let other = docsHolds(screen)
         let result = try await call(server, id: 2, tool: "release_resource", ["resource": "screen"])
         #expect(result.text == "You let go of `screen`. docs-site holds it now.")
-        #expect(service.claims.turn(screen).holdingSession == other)
+        #expect(service.claims.turn(screen).holdingSession == service.claims[other])
     }
 
     @Test func releasingOneKeepsTheOthers() async throws {
@@ -314,14 +319,14 @@ final class Lines: @unchecked Sendable {
         _ = try await call(server, id: 2, tool: "request_resource", ["resource": "sound", "purpose": "play the chime"])
         let result = try await call(server, id: 3, tool: "release_resource", ["resource": "sound"])
         #expect(result.text == "You let go of `sound`. It is free.")
-        #expect(service.claims.held(by: session) == [screen])
+        #expect(service.claims.held(by: service.claims[session]) == [screen])
     }
 
     @Test func aGivenNameIsShownForEveryResource() async throws {
         let (server, session) = server()
         _ = try await call(server, id: 1, tool: "request_resource", ["resource": "screen", "purpose": "check", "name": "release checker"])
         _ = try await call(server, id: 2, tool: "request_resource", ["resource": "browser", "purpose": "check"])
-        #expect(service.claims.displayName(of: session) == "release checker")
+        #expect(service.claims.displayName(of: service.claims[session]) == "release checker")
         #expect(service.claims.status(of: browser, for: nil)?.holder?.name == "release checker")
     }
 

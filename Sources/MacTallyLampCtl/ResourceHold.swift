@@ -36,6 +36,7 @@ public enum ResourceHold {
         let key = status.resource.key
         switch first.outcome {
         case .granted, .renewed:
+            reportShared(status, report)
             return .held(key)
         case .busy, nil:
             return .notHeld(
@@ -55,7 +56,10 @@ public enum ResourceHold {
             }
             status = reply.status ?? status
             let now = clock()
-            if status.youHold { return .held(key) }
+            if status.youHold {
+                reportShared(status, report)
+                return .held(key)
+            }
             if status.yourPosition == nil {
                 return .notHeld(
                     "Out of the line for \(ResourceWords.label(status.resource)). "
@@ -70,6 +74,12 @@ public enum ResourceHold {
                     exitCode: ControlExit.notHeld)
             }
         }
+    }
+
+    /// Says how many hold a shared resource, and whether that is over its advised number.
+    private static func reportShared(_ status: ResourceStatus, _ report: (String) -> Void) {
+        let note = ResourceWords.sharedNote(status).trimmingCharacters(in: .whitespaces)
+        if !note.isEmpty { report(note) }
     }
 
     /// While the command runs, asks the app every `interval` for news, and reports what

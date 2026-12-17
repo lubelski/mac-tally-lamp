@@ -24,7 +24,11 @@ let arguments = CommandLine.arguments
 let dataOverride = AppPaths.dataFolderOverride(arguments: arguments)
 let socket = AppPaths.socket(in: AppPaths.dataFolder(arguments: arguments))
 let folder = FileManager.default.currentDirectoryPath
-let identity = AgentIdentity(name: AgentIdentity.name(forFolder: folder), folder: folder, processID: getppid())
+// The session key ties this server to the commands its agent runs: TALLY_LAMP_SESSION, then the
+// harness's session id, then the agent's process.
+let sessionKey = SessionKey.resolve(explicit: nil, environment: ProcessInfo.processInfo.environment, startingAt: getppid())
+let identity = AgentIdentity(
+    name: AgentIdentity.name(forFolder: folder), folder: folder, processID: getppid(), session: sessionKey)
 let executable = Bundle.main.executableURL ?? URL(filePath: arguments[0])
 let app = AppLauncher.containingApp(of: executable)
 let version = (app.flatMap { Bundle(url: $0) }?.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "development"

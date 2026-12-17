@@ -77,11 +77,14 @@ enum PreviewRenderer {
             }
         }
 
-        // The sheet behind Edit…, for Browser, for a new resource being named, and for Duplicate.
+        // The sheet behind Edit…, for Browser, for the shared Agent browser, for a new resource
+        // being named, and for Duplicate.
         let browser = service.claims.resource("browser")!
+        let agentBrowser = service.claims.resource(Sample.agentBrowser.key)!
         let named = Resource(key: "", name: "Studio speakers", covers: "", shows: .red, holdLimitMinutes: 10)
         for (name, edit) in [
             ("browser", ResourceEdit(resource: browser, replacing: browser.key)),
+            ("shared", ResourceEdit(resource: agentBrowser, replacing: agentBrowser.key)),
             ("new", ResourceEdit(resource: named, replacing: nil)),
             ("duplicate", ResourceEdit(resource: browser.duplicate(in: service.claims.resources), replacing: nil)),
         ] {
@@ -154,13 +157,20 @@ enum PreviewRenderer {
 /// The menu bar item in each state, for each choice of what it shows, at its real size on a
 /// stand-in menu bar, with a copy at twice the size under each.
 private struct MenuBarStrip: View {
-    static let width: CGFloat = 1240
+    static let width: CGFloat = 1270
 
     /// Sound held by docs-site, the browser by acme-web, and the phone by PxOS, as in the design.
+    /// Then the shared Agent browser held by 1, 3, 9, and 10 sessions between sound and the
+    /// phone, past its advised 8 at 9 and 10.
     static let marks: [(String, MenuBarMark)] = {
-        func badge(_ key: String, _ holder: String) -> MenuBarBadge {
-            let resource = Resource.defaults.first { $0.key == key }!
-            return MenuBarBadge(key: key, symbol: resource.symbol, look: resource.shows, holder: holder)
+        func badge(_ key: String, _ holder: String, count: Int = 1) -> MenuBarBadge {
+            let resource = (Resource.defaults + [Sample.agentBrowser]).first { $0.key == key }!
+            return MenuBarBadge(
+                key: key, symbol: resource.symbol, look: resource.shows, holder: holder, count: count,
+                overAdvised: resource.isOverAdvised(count))
+        }
+        func shared(_ count: Int) -> MenuBarMark {
+            .held([badge("sound", "docs-site"), badge(Sample.agentBrowser.key, "acme-web (wt-02)", count: count), badge("pixel-phone", "PxOS")])
         }
         return [
             ("Nothing held", .nothingHeld),
@@ -168,6 +178,10 @@ private struct MenuBarStrip: View {
             ("Three held", .held([
                 badge("sound", "docs-site"), badge("browser", "acme-web (wt-02)"), badge("pixel-phone", "PxOS"),
             ])),
+            ("Shared, held by 1", shared(1)),
+            ("Shared, held by 3", shared(3)),
+            ("Shared, by 9, over 8", shared(9)),
+            ("Shared, by 10, over 8", shared(10)),
             ("Cannot reach", .unreachable),
         ]
     }()
@@ -183,7 +197,7 @@ private struct MenuBarStrip: View {
             }
             ForEach(Self.marks, id: \.0) { name, mark in
                 GridRow(alignment: .top) {
-                    Text(name).font(.caption).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
+                    Text(name).font(.caption).foregroundStyle(.secondary).frame(width: 120, alignment: .leading)
                     ForEach(MenuBarShows.allCases) { shows in
                         cell(MenuBarDot.image(mark, shows: shows))
                     }
@@ -223,7 +237,7 @@ private struct MenuBarStrip: View {
 
 /// Stand-in sessions for previews. No real people, folders, or projects.
 @MainActor
-private enum Sample {
+enum Sample {
     static let dataFolder = URL(filePath: "/Users/rchen/Library/Application Support/mac-tally-lamp", directoryHint: .isDirectory)
     static let executablesFolder = URL(filePath: "/Users/rchen/Applications/mac-tally-lamp.app/Contents/MacOS", directoryHint: .isDirectory)
 
@@ -232,9 +246,23 @@ private enum Sample {
         Calendar.current.date(bySettingHour: 14, minute: 0, second: 0, of: Date())!.addingTimeInterval(minutes * 60)
     }
 
+    /// A shared resource agents may hold several at a time, with 8 advised.
+    nonisolated static let agentBrowser = Resource(
+        key: "agent-browser", name: "Agent browser",
+        covers: "The headless browser agents drive from the command line. Several may use it at once.",
+        shows: .orange, holdLimitMinutes: nil, symbol: "macwindow", shared: true, advisedHolders: 8)
+
+    /// The five defaults with the shared Agent browser after Browser.
+    static let resources: [Resource] = {
+        var list = Resource.defaults
+        list.insert(agentBrowser, at: 3)
+        return list
+    }()
+
     static func panelStates() -> [(String, LampService)] {
         [
             ("agents-at-work", agentsAtWork()),
+            ("shared-over-advised", sharedOverAdvised()),
             ("on-a-call", onACall()),
             ("asked-to-finish", wantingWhatAnAgentHas()),
             ("nothing-held", made { _, _ in }),
@@ -242,21 +270,45 @@ private enum Sample {
     }
 
     /// acme-web has the screen with docs-site waiting for it, docs-site has the browser, and a
-    /// script syncing the phone has the phone.
+    /// script syncing the phone has the phone. acme-web, docs-site, and PxOS share the Agent
+    /// browser, acme-web through a command it runs, which joins its session.
     static func agentsAtWork() -> LampService {
         made { service, clock in
-            let web = connect(service, "acme-web (wt-02)", "claude-code 2.1.0", "/Users/rchen/dev/acme-web/.wt/wt-02")
+            let web = connect(service, "acme-web (wt-02)", "claude-code 2.1.0", "/Users/rchen/dev/acme-web/.wt/wt-02", session: "acme-web-session")
+            let webScript = connect(service, "acme-web (wt-02)", "mac-tally-lamp-ctl", "/Users/rchen/dev/acme-web/.wt/wt-02", session: "acme-web-session")
             let docs = connect(service, "docs-site", "codex 0.9.2", "/Users/rchen/dev/docs-site")
             let sync = connect(service, "phone-sync", "mac-tally-lamp-ctl", "/Users/rchen/dev/phone-sync")
+            let pxos = connect(service, "PxOS", "claude-code 2.1.0", "/Users/rchen/dev/pxos")
             _ = connect(service, "acme-api", "claude-code 2.1.0", "/Users/rchen/dev/acme-api")
             clock.now = at(-46)
             _ = service.handle(.request("pixel-phone", purpose: "sync the test library", wait: true), from: sync)
             clock.now = at(2)
             _ = service.handle(.request("browser", purpose: "check the docs build", wait: true), from: docs)
+            clock.now = at(4)
+            _ = service.handle(.request(agentBrowser.key, purpose: "read the release notes", wait: true), from: pxos)
+            clock.now = at(6)
+            _ = service.handle(.request(agentBrowser.key, purpose: "crawl the docs for dead links", wait: true), from: docs)
+            clock.now = at(9)
+            _ = service.handle(.request(agentBrowser.key, purpose: "log in to the staging site", wait: true), from: webScript)
             clock.now = at(10)
             _ = service.handle(.request("screen", purpose: "check that the Settings window draws", wait: true), from: web)
             clock.now = at(12)
             _ = service.handle(.request("screen", purpose: "screenshot the landing page", wait: true), from: docs)
+        }
+    }
+
+    /// Ten sessions share the Agent browser, two past its advised 8.
+    static func sharedOverAdvised() -> LampService {
+        made { service, clock in
+            let names = [
+                "acme-web (wt-02)", "acme-web (wt-03)", "docs-site", "PxOS", "phone-sync", "acme-api",
+                "docs-site (wt-01)", "acme-web (wt-04)", "acme-api (wt-02)", "PxOS (wt-05)",
+            ]
+            for (index, name) in names.enumerated() {
+                let session = connect(service, name, "claude-code 2.1.0", "/Users/rchen/dev/\(name)")
+                clock.now = at(Double(index))
+                _ = service.handle(.request(agentBrowser.key, purpose: "", wait: true), from: session)
+            }
         }
     }
 
@@ -292,14 +344,16 @@ private enum Sample {
 
     private static func made(_ build: (LampService, Clock) -> Void) -> LampService {
         let clock = Clock(at(0))
-        let service = LampService(clock: { clock.now })
+        let service = LampService(resources: resources, clock: { clock.now })
         build(service, clock)
         clock.now = at(14)
         return service
     }
 
-    private static func connect(_ service: LampService, _ name: String, _ client: String, _ folder: String) -> SessionID {
-        service.connect(AgentIdentity(name: name, client: client, folder: folder))
+    private static func connect(
+        _ service: LampService, _ name: String, _ client: String, _ folder: String, session: String? = nil
+    ) -> ConnectionID {
+        service.connect(AgentIdentity(name: name, client: client, folder: folder, session: session))
     }
 
     /// A clock the sample moves by hand.
