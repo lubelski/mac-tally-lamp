@@ -9,7 +9,7 @@ struct MacTallyLampApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            ResourcePanel(service: controller.service)
+            ResourcePanel(service: controller.service, updater: controller.updater)
         } label: {
             MenuBarLabel(service: controller.service)
         }

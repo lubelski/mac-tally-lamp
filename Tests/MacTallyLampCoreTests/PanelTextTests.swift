@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import MacTallyLampCore
@@ -92,6 +93,35 @@ import Testing
         #expect(browser.problem(in: list, replacing: "browser") == "Give it a name.")
         let fresh = Resource(key: "browser", name: "Browser", covers: "", shows: .orange, holdLimitMinutes: 10)
         #expect(fresh.problem(in: list, replacing: nil) != nil, "a new one may not take a short name in use")
+    }
+}
+
+@Suite struct ResourceRowTests {
+    @Test func theGreyLineGivesTheShortNameAndTheLimit() {
+        #expect(Resource.defaults[2].settingsDetail == "browser · an agent keeps it 10 minutes while others wait")
+        #expect(Resource.defaults[3].settingsDetail == "pixel-phone · no hold limit")
+    }
+
+    @Test func theBadgeSymbolsOnOfferExistAndKeepAnOddOne() {
+        let choices = Resource.symbolChoices
+        #expect(Set(choices).count == choices.count)
+        #expect(Array(choices.prefix(6)) == ["display", "speaker.wave.2.fill", "globe", "smartphone", "book.closed", "circle.fill"])
+        for symbol in choices {
+            #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol)")
+        }
+        #expect(Resource.symbolChoices(keeping: "globe") == choices)
+        #expect(Resource.symbolChoices(keeping: "star.fill").last == "star.fill")
+    }
+
+        @Test func aDuplicateGetsAFreshShortName() {
+        var list = Resource.defaults
+        let first = list[2].duplicate(in: list)
+        #expect(first.name == "Browser copy")
+        #expect(first.key == "browser-copy")
+        #expect(first.covers == list[2].covers)
+        #expect(first.problem(in: list, replacing: nil) == nil)
+        list.append(first)
+        #expect(list[2].duplicate(in: list).key == "browser-copy-2")
     }
 }
 

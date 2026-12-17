@@ -49,6 +49,22 @@ public enum ResourceStore {
         return (try? JSONDecoder().decode([Resource].self, from: data)) ?? Resource.defaults
     }
 
+    /// The list as stored, without writing anything, or nil when none is stored or it cannot
+    /// be read. For the MCP helper, which reads the app's list but never changes it.
+    public static func stored(_ defaults: UserDefaults) -> [Resource]? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode([Resource].self, from: data)
+    }
+
+    /// The list the app has, read from its preferences by another process, such as the MCP
+    /// helper. The defaults when the app has not run yet, since it writes them on first run.
+    public static func appList() -> [Resource] {
+        let defaults = Bundle.main.bundleIdentifier == AppPaths.bundleIdentifier
+            ? UserDefaults.standard
+            : UserDefaults(suiteName: AppPaths.bundleIdentifier)
+        return defaults.flatMap(stored) ?? Resource.defaults
+    }
+
     public static func save(_ resources: [Resource], to defaults: UserDefaults = .standard) {
         guard let data = try? JSONEncoder().encode(resources) else { return }
         defaults.set(data, forKey: key)

@@ -71,7 +71,8 @@ final class Lines: @unchecked Sendable {
         let session = service.connect(AgentIdentity(name: name))
         let server = MCPServer(
             lamp: lamp ?? ServiceLamp(service: service, session: session), version: "1.0",
-            output: { [lines] in lines.append($0) }, pollInterval: .milliseconds(10))
+            output: { [lines] in lines.append($0) }, pollInterval: .milliseconds(10),
+            resources: { [list = service.claims.resources] in list })
         return (server, session)
     }
 
@@ -102,10 +103,27 @@ final class Lines: @unchecked Sendable {
         for tool in ["list_resources", "request_resource", "release_resource", "`screen`"] {
             #expect(instructions.contains(tool))
         }
+        #expect(instructions == AgentGuidance.text(resources: service.claims.resources))
         #expect(service.claims.sessions[session]?.client == "claude-code 2.1.0")
 
         await server.receive(#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2099-01-01"}}"#)
         #expect(try await lines.response(2)["result"]?["protocolVersion"] == .string(MCPServer.protocolVersions[0]))
+    }
+
+    @Test func theInstructionsCarryTheListAsTheAppHasIt() async throws {
+        let list = service.claims.resources.filter { $0.key != "e-reader" }
+            + [Resource(key: "studio-speakers", name: "Studio speakers", covers: "The speakers in the studio.", shows: .red, holdLimitMinutes: 5)]
+        let session = service.connect(AgentIdentity(name: "acme-web"))
+        let server = MCPServer(
+            lamp: ServiceLamp(service: service, session: session), version: "1.0",
+            output: { [lines] in lines.append($0) }, resources: { list })
+        await server.receive(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#)
+        let instructions = try await lines.response(1)["result"]?["instructions"]?.string ?? ""
+        #expect(instructions.contains("- `studio-speakers` (Studio speakers): The speakers in the studio. While others wait, an agent keeps it for 5 min."))
+        #expect(instructions.contains("- `pixel-phone` (Pixel phone): The Android phone plugged in for testing: installing, launching, and driving apps on it. No limit: an agent keeps it until it lets go."))
+        #expect(!instructions.contains("e-reader"))
+        // The rules no longer send the agent to list_resources first.
+        #expect(!instructions.contains("Call list_resources to see them"))
     }
 
     @Test func listsTheFourTools() async throws {
@@ -232,6 +250,7 @@ final class Lines: @unchecked Sendable {
         let (server, _) = server()
         let result = try await call(server, id: 1, tool: "request_resource", ["resource": "screen", "purpose": "check", "wait_seconds": 1])
         #expect(result.text.hasPrefix("You waited 1 s and did not get `screen`."))
+        #expect(result.text.contains("docs-site holds `screen`"))
         #expect(service.claims.turn(screen).waiting.isEmpty)
     }
 

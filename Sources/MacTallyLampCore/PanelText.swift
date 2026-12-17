@@ -51,6 +51,20 @@ extension Resource {
     /// The hold limits Settings offers, in minutes. Nil is no limit.
     public static let holdLimitChoices: [Int?] = [5, 10, 15, 30, 60, nil]
 
+    /// The symbols the edit sheet offers for a resource's menu bar badge: the five defaults',
+    /// the plain circle new resources get, then common devices and apps.
+    public static let symbolChoices: [String] = defaults.map(\.symbol) + [fallbackSymbol] + [
+        "keyboard", "mic.fill", "headphones", "camera.fill", "video.fill", "printer.fill", "tv",
+        "laptopcomputer", "desktopcomputer", "ipad", "externaldrive.fill", "server.rack", "cpu",
+        "terminal", "gamecontroller.fill",
+    ]
+
+    /// The symbols to offer for a resource whose symbol is `current`: the usual set, with a
+    /// symbol set some other way kept on offer at the end.
+    public static func symbolChoices(keeping current: String) -> [String] {
+        symbolChoices.contains(current) ? symbolChoices : symbolChoices + [current]
+    }
+
     /// A short name made from the name people see: "Pixel phone" is `pixel-phone`.
     public static func suggestedKey(for name: String) -> String {
         let folded = name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
@@ -64,6 +78,30 @@ extension Resource {
         }
         while key.hasSuffix("-") { key.removeLast() }
         return key
+    }
+
+    /// The grey line under a row in Settings, Resources: "browser · an agent keeps it 10 minutes
+    /// while others wait", or "pixel-phone · no hold limit".
+    public var settingsDetail: String {
+        guard let minutes = holdLimitMinutes else { return "\(key) · no hold limit" }
+        return "\(key) · an agent keeps it \(PanelText.holdLimit(minutes).lowercased()) while others wait"
+    }
+
+    /// A copy to edit, for Duplicate: "Browser copy", with a short name nothing in `list` has,
+    /// such as `browser-copy`, then `browser-copy-2`.
+    public func duplicate(in list: [Resource]) -> Resource {
+        var copy = self
+        copy.name = "\(name) copy"
+        let base = Resource.suggestedKey(for: copy.name).isEmpty ? "copy" : Resource.suggestedKey(for: copy.name)
+        let taken = Set(list.map(\.key))
+        var key = base
+        var number = 2
+        while taken.contains(key) {
+            key = "\(base)-\(number)"
+            number += 1
+        }
+        copy.key = key
+        return copy
     }
 
     /// Why this resource cannot be saved into `list` in place of the one whose short name was

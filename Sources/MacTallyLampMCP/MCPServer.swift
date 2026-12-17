@@ -25,13 +25,17 @@ public actor MCPServer {
     private let pollInterval: Duration
     private let progressInterval: TimeInterval
     private let clock: @Sendable () -> Date
+    /// The list of resources, read when an agent connects, for the instructions.
+    private let resources: @Sendable () -> [Resource]
     private var running: [JSONValue: Task<Void, Never>] = [:]
 
     public init(
         lamp: LampConnecting, version: String, output: @escaping Output,
         pollInterval: Duration = .seconds(1), progressInterval: TimeInterval = 10,
-        clock: @escaping @Sendable () -> Date = { Date() }
+        clock: @escaping @Sendable () -> Date = { Date() },
+        resources: @escaping @Sendable () -> [Resource] = { Resource.defaults }
     ) {
+        self.resources = resources
         self.lamp = lamp
         self.version = version
         self.output = output
@@ -101,29 +105,23 @@ public actor MCPServer {
             "protocolVersion": .string(chosen),
             "capabilities": ["tools": ["listChanged": false]],
             "serverInfo": ["name": "mac-tally-lamp", "title": "Tally Lamp", "version": .string(version)],
-            "instructions": .string(Self.instructions),
+            "instructions": .string(Self.instructions(resources: resources())),
         ]
     }
 
     // MARK: Tools
 
-    /// What the agent reads about the server as a whole, when it connects.
-    public static let instructions = """
-        This Mac has things only one party can use at a time, shared by several agents and the person at the Mac: its screen, keyboard, and mouse, and others such as sound, a browser, or a phone plugged in for testing. Tally Lamp keeps track of whose turn each one is.
-        - Call list_resources to see them, by the short name you pass, with what holding each covers.
-        - Call request_resource before you use one. For `screen`, that is before anything that takes the screen or focus: clicking, typing, opening, activating, or moving apps and windows, and driving the interface with tools such as computer use or Peekaboo. Reading files, running commands that open nothing, and capturing the whole screen do not need it.
-        - Use a resource only while you hold it. Call release_resource as soon as you finish, even if the work failed.
-        - When someone else holds it, wait in line or do other work first. Never use a resource someone else holds.
-        - While others wait, your hold may lapse after a while. During long work, call request_resource again to renew it.
-        - When the person at the Mac asks you to finish with a resource, wrap up and release it soon. They can take it from you.
-        - Waiting for one resource while you hold another can leave two agents each waiting for the other. If a wait runs long, let go of what you hold and ask again later.
-        """
+    /// What the agent reads about the server as a whole, when it connects, with the list of
+    /// resources compiled in. Settings, Guidance shows the same text.
+    public static func instructions(resources: [Resource]) -> String {
+        AgentGuidance.text(resources: resources)
+    }
 
     static let tools: [JSONValue] = [
         [
             "name": "list_resources",
             "title": "List the resources",
-            "description": "List the things on this Mac that only one party can use at a time, such as the screen, sound, or a phone plugged in for testing: the short name to pass for each, what holding it covers, how long you keep it while others wait, and who has it now. Changes nothing.",
+            "description": "List the things on this Mac that only one party can use at a time, such as the screen, sound, or a phone plugged in for testing: the short name to pass for each, what holding it covers, how long you keep it while others wait, and who has it now. The instructions gave the list as it was when you connected; this is a fresh copy. Changes nothing.",
             "inputSchema": ["type": "object", "properties": [:]],
             "annotations": ["readOnlyHint": true],
         ],

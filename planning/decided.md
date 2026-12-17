@@ -81,14 +81,31 @@ Chosen in building:
 
 **The floating lamp card is gone,** with its panel, its renders, and its picture in the README. The panel says who has the screen.
 
-**Settings** keeps its sidebar and the standard title bar, with the app's name centred across the full width. Its sections: General, Resources, Agents, Experiments, Debugging.
+**Settings** keeps its sidebar and the standard title bar, with the app's name centred across the full width. Its sections: General, Resources, Agents, Guidance, Experiments, Debugging.
 - **General:** open at login, what the menu bar shows, Do Not Disturb for every resource with its one line, updates.
-- **Resources:** the list as a table with Name, Shows as, and An agent keeps it, each editable in place. Under it, add (New Resource…, and Add back a default, listing the five with those already present turned off), remove, and Edit…, which opens a sheet with every field: Name, the short name agents pass, the line that tells agents what holding it covers, Shows as, and An agent keeps it. Chosen in building:
-  - It is SwiftUI's table, since it is the platform's editable list, with text fields and pop-up buttons in the cells. Double-clicking a row opens the sheet too.
+- **Resources:** the list as plain rows: each resource's colour, its name, and a grey line with its short name and how long an agent keeps it while others wait. Each row ends in an ellipsis menu with Edit…, Duplicate, and Remove. Nothing is edited in the list itself. A labelled Add Resource button above it holds New Resource… and Add back a default, listing the five with those already present turned off. Edit…, Duplicate, and New Resource… open one sheet with every field: Name, Short name agents pass, Tell agents, Shows as, Menu bar badge, and An agent keeps it, with "while others wait". Nothing changes until Save. The owner chose the row menu and the sheet over an inspector beside the list on 2026-12-16, replacing a table edited in place, since a cramped table with the add buttons off elsewhere was hard to use. Chosen in building:
+  - It is SwiftUI's bordered list. The same three items are on each row's context menu, and double-clicking a row opens Edit….
+  - Duplicate opens the sheet on a copy named "Browser copy", with a short name nothing else has (`browser-copy`, then `browser-copy-2`). Nothing is added until Save.
+  - The grey line reads "browser · an agent keeps it 10 minutes while others wait", or "pixel-phone · no hold limit".
+  - Menu bar badge is a pop-up of system symbols, each shown as itself with its name: the five defaults' symbols, the plain circle new resources get, and fifteen common devices and apps (keyboard, microphone, headphones, camera, video, printer, TV, laptop, desktop, iPad, external drive, server, processor, terminal, game controller). A symbol set some other way stays on offer.
   - Hold limits on offer are 5, 10, 15, 30, and 60 minutes, and no limit. A value set some other way stays on offer.
-  - For a new resource, the short name follows the name ("Studio speakers" makes `studio-speakers`) until the person types one. Done stays off while the name is empty, or the short name is not lower-case letters, digits, and hyphens, or is taken, and the sheet says which.
-  - A change saves at once, as the rest of Settings does. Changing a resource's short name takes the old one off the list, so its holder and line are told, as with a deleted resource.
+  - For a new resource, the short name follows the name ("Studio speakers" makes `studio-speakers`) until the person types one. Save stays off while the name is empty, or the short name is not lower-case letters, digits, and hyphens, or is taken, and the sheet says which.
+  - Remove takes a resource off at once, with no confirmation, as before. Changing a resource's short name takes the old one off the list. Either way its holder and line are told on their next call.
 - **Agents:** one page, with a section each for Claude Code, Other agents, and Shell, stacked top to bottom, each showing what to copy with a Copy button. Shell shows `mac-tally-lamp-ctl hold <resource> -- <command>` with the command's real path. Then Connected now, saying what each session has and waits for, such as "Has Browser · waiting for Screen". The one hold limit that was here is gone, since each resource has its own. Chosen in building, then changed: the three were first tabs in a segmented control, and became sections on one page so every way of connecting shows at once (2026-12-16).
+
+- **Guidance:** between Agents and Experiments, read-only. It shows the whole text an agent reads when it connects, in three parts: About sharing, Resources on this Mac (tagged "Written from Resources"), and Rules. The owner chose read-only for this version on 2026-12-16. A Default/Custom switch that would make About sharing and the rules editable waits (see `planned.md`). Chosen in building:
+  - The text comes from `AgentGuidance` in the core library, which the MCP server sends as its instructions, so the pane and the server cannot drift. The pane lays the same words out as headings, rows, and bullets.
+  - Each resource shows its short name and colour, then what holding it covers and its hold limit. The name people see, which the server's text gives in brackets, is left out, as drawn.
+  - One grey line closes it: "Written by Tally Lamp. It can be viewed here, not edited."
+
+**The panel has Check for Updates…** between Settings… and Quit Tally Lamp, asked for by the owner on 2026-12-16. It calls the same Sparkle updater as Settings, General. Chosen in building: a build that cannot update itself, such as one from `scripts/bundle.sh` alone, shows the item turned off rather than hiding it, so the items below never move.
+
+## What agents read when they connect
+
+**The server's instructions carry the list.** Each resource by its short name, with the name people see, what holding it covers, and its hold limit, so an agent knows the list without calling `list_resources`. The owner asked for the list to be compiled in on 2026-12-16. The rules no longer tell the agent to call `list_resources` first, and their substance is otherwise unchanged. `list_resources` stays as a tool for a fresh copy with who holds each now. `request_resource`'s answer says who holds the resource when someone else does, so the status is checked at the moment of claiming. Chosen in building:
+  - The helper reads the list from the app's preferences when an agent connects (initialize), not over the socket. Asking the app would start it, and would show every agent session as connected before it asks for anything. The list there is the one the app last saved, which it does on every change. Without a stored list, the five defaults, which the app writes on first run.
+  - The instructions are read once per session. A change to the list reaches a session through `list_resources` and the answers to its calls, not through new instructions.
+  - A last rule says the list is as it was when the agent connected and that `list_resources` gives a fresh copy.
 
 ## Running
 
