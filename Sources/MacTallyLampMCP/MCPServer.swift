@@ -8,8 +8,10 @@ import MacTallyLampCore
 /// own task, so an agent waiting for one resource does not hold up its other calls, including a
 /// wait for another resource, and a cancelled call stops waiting and leaves that line.
 ///
-/// The session is one connection to the app, with one name, however many resources it holds or
-/// waits for. A `name` given to `request_resource` renames the session for all of them.
+/// The server is one connection to the app. It joins the agent's session by its session key, so
+/// the commands the agent runs with `mac-tally-lamp-ctl` are the same session. The session has
+/// one name, however many resources it holds or waits for. A `name` given to `request_resource`
+/// renames the session for all of them.
 public actor MCPServer {
     public typealias Output = @Sendable (String) -> Void
 
@@ -119,16 +121,16 @@ public actor MCPServer {
 
     static let tools: [JSONValue] = [
         [
-            "name": "list_resources",
+            "name": .string(Affordances.list.toolName!),
             "title": "List the resources",
-            "description": "List the things on this Mac that only one party can use at a time, such as the screen, sound, or a phone plugged in for testing: the short name to pass for each, what holding it covers, how long you keep it while others wait, and who has it now. The instructions gave the list as it was when you connected; this is a fresh copy. Changes nothing.",
+            "description": "List the things on this Mac that parties take turns with, such as the screen, sound, or a phone plugged in for testing: the short name to pass for each, what holding it covers, whether several may hold it at once, how long you keep it while others wait, and who has it now. The instructions gave the list as it was when you connected; this is a fresh copy. Changes nothing.",
             "inputSchema": ["type": "object", "properties": [:]],
             "annotations": ["readOnlyHint": true],
         ],
         [
-            "name": "request_resource",
+            "name": .string(Affordances.request.toolName!),
             "title": "Request a resource",
-            "description": "Ask for a resource before you use it. For `screen`, that is before you click, type, open or bring forward an app or window, or do anything else that takes focus. If the resource is free you get it at once. If someone else holds it, you wait in line for up to wait_seconds. Calling it while you hold the resource renews your hold. Call release_resource as soon as you finish.",
+            "description": "Ask for a resource before you use it. For `screen`, that is before you click, type, open or bring forward an app or window, or do anything else that takes focus. If the resource is free, or shared, you get it at once. If someone else holds a one-at-a-time resource, you wait in line for up to wait_seconds. Calling it while you hold the resource renews your hold, also when your session holds it through another connection, such as a mac-tally-lamp-ctl hold. Call release_resource as soon as you finish.",
             "inputSchema": [
                 "type": "object",
                 "properties": [
@@ -154,7 +156,7 @@ public actor MCPServer {
             ],
         ],
         [
-            "name": "release_resource",
+            "name": .string(Affordances.release.toolName!),
             "title": "Release a resource",
             "description": "Give a resource back, or leave its line if you are waiting. Call it as soon as you finish with the resource, even if your work failed.",
             "inputSchema": [
@@ -166,7 +168,7 @@ public actor MCPServer {
             ],
         ],
         [
-            "name": "resource_status",
+            "name": .string(Affordances.status.toolName!),
             "title": "Resource status",
             "description": "See who holds a resource, who is waiting for it, and whether you hold it. Leave out the resource to see every one. Changes nothing.",
             "inputSchema": [
@@ -187,16 +189,16 @@ public actor MCPServer {
         let resource = arguments["resource"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
             switch params["name"]?.string {
-            case "list_resources":
+            case Affordances.list.toolName:
                 let reply = try await lamp.send(.status())
                 return Self.text(ResourceWords.prefix(reply.notices) + ResourceWords.list(reply.statuses ?? [], now: clock()))
-            case "request_resource":
+            case Affordances.request.toolName:
                 guard let resource, !resource.isEmpty else { return try await noResourceNamed() }
                 return try await requestResource(resource, arguments, progressToken: params["_meta"]?["progressToken"])
-            case "release_resource":
+            case Affordances.release.toolName:
                 guard let resource, !resource.isEmpty else { return try await noResourceNamed() }
                 return try await releaseResource(resource)
-            case "resource_status":
+            case Affordances.status.toolName:
                 if let resource, !resource.isEmpty {
                     let reply = try await lamp.send(.status(resource))
                     if let unknown = Self.unknown(reply) { return unknown }

@@ -8,13 +8,24 @@ public enum PanelText {
     /// - "acme-web (wt-02) · 4 min · docs-site is waiting"
     /// - "Do Not Disturb since 2:02 PM"
     /// - "Asked acme-web (wt-02) to finish · 20 s ago"
+    /// - "3 hold it · over the 2 advised", for a shared resource held by more than one session,
+    ///   whose names `holdersLine` gives.
     public static func statusLine(_ status: ResourceStatus, now: Date, timeFormat: Date.FormatStyle = .init(date: .omitted, time: .shortened)) -> String {
         // The person at the Mac, when they wait first, is not counted among "waiting": the
         // line says so in its own words.
         let agentsWaiting = status.waiting.filter { !$0.isOperator }
         guard let holder = status.holder else { return "Free" }
         var parts: [String]
-        if holder.isOperator {
+        let agents = status.agentHolders
+        if agents.count > 1 {
+            parts = ["\(agents.count) hold it"]
+            if holder.isAskedToFinish, let asked = status.waiting.first(where: \.isOperator)?.since {
+                parts = ["Asked \(agents.count) to finish", "\(TimeFormat.duration(now.timeIntervalSince(asked))) ago"]
+            }
+            if status.isOverAdvised, let advised = status.resource.advisedHolders {
+                parts.append("over the \(advised) advised")
+            }
+        } else if holder.isOperator {
             parts = ["Do Not Disturb since \(holder.since.formatted(timeFormat))"]
         } else if holder.isAskedToFinish, let asked = status.waiting.first(where: \.isOperator)?.since {
             parts = ["Asked \(holder.name) to finish", "\(TimeFormat.duration(now.timeIntervalSince(asked))) ago"]
@@ -27,6 +38,14 @@ public enum PanelText {
         case let count: parts.append("\(count) waiting")
         }
         return parts.joined(separator: " · ")
+    }
+
+    /// The names of the sessions that hold a shared resource, when more than one does, for the
+    /// line under its status: "acme-web (wt-02), docs-site, PxOS". Nil otherwise.
+    public static func holdersLine(_ status: ResourceStatus) -> String? {
+        let agents = status.agentHolders
+        guard agents.count > 1 else { return nil }
+        return agents.map(\.name).joined(separator: ", ")
     }
 
     /// What a connected session holds and waits for, by the names people see:
@@ -81,10 +100,27 @@ extension Resource {
     }
 
     /// The grey line under a row in Settings, Resources: "browser · an agent keeps it 10 minutes
-    /// while others wait", or "pixel-phone · no hold limit".
+    /// while others wait", "pixel-phone · no hold limit", or for a shared one
+    /// "agent-browser · shared, 10 advised · no hold limit".
     public var settingsDetail: String {
-        guard let minutes = holdLimitMinutes else { return "\(key) · no hold limit" }
-        return "\(key) · an agent keeps it \(PanelText.holdLimit(minutes).lowercased()) while others wait"
+        var parts = [key]
+        if shared { parts.append(advisedHolders.map { "shared, \($0) advised" } ?? "shared") }
+        if let minutes = holdLimitMinutes {
+            parts.append("an agent keeps it \(PanelText.holdLimit(minutes).lowercased()) while others wait")
+        } else {
+            parts.append("no hold limit")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    /// The advised numbers the edit sheet offers for a shared resource. Nil is no number.
+    public static let advisedHoldersChoices: [Int?] = [nil, 2, 3, 4, 5, 8, 10, 15, 20]
+
+    /// The advised numbers to offer when the current one is `current`: the usual set, with a
+    /// number set some other way kept on offer in order.
+    public static func advisedHoldersChoices(keeping current: Int?) -> [Int?] {
+        guard let current, !advisedHoldersChoices.contains(current) else { return advisedHoldersChoices }
+        return [nil] + (advisedHoldersChoices.compactMap(\.self) + [current]).sorted().map(Optional.some)
     }
 
     /// A copy to edit, for Duplicate: "Browser copy", with a short name nothing in `list` has,
@@ -134,8 +170,12 @@ public enum MenuBarMark: Equatable, Sendable {
             return
         }
         let badges = claims.resources.compactMap { resource -> MenuBarBadge? in
-            guard let holder = claims.status(of: resource.key, for: nil)?.holder, !holder.isOperator else { return nil }
-            return MenuBarBadge(key: resource.key, symbol: resource.symbol, look: resource.shows, holder: holder.name)
+            guard let status = claims.status(of: resource.key, for: nil) else { return nil }
+            let holders = status.agentHolders
+            guard let first = holders.first else { return nil }
+            return MenuBarBadge(
+                key: resource.key, symbol: resource.symbol, look: resource.shows, holder: first.name,
+                count: holders.count, overAdvised: status.isOverAdvised)
         }
         self = badges.isEmpty ? .nothingHeld : .held(badges)
     }
@@ -143,29 +183,42 @@ public enum MenuBarMark: Equatable, Sendable {
     /// What VoiceOver and the tooltip say: "Tally Lamp: agents hold Screen, Browser".
     public static func description(_ claims: ResourceClaims, socketFailed: Bool) -> String {
         if socketFailed { return "Tally Lamp: agents cannot reach it" }
-        let held = claims.resources.filter { claims.turn($0.key).holdingSession != nil }.map(\.name)
+        let held = claims.resources.filter { !claims.turn($0.key).holds.isEmpty }.map { resource in
+            let count = claims.turn(resource.key).holds.count
+            return count > 1 ? "\(resource.name) (\(count) sessions)" : resource.name
+        }
         if held.isEmpty { return "Tally Lamp: no agent holds anything" }
         return "Tally Lamp: agents hold \(held.joined(separator: ", "))"
     }
 }
 
 /// One badge in the menu bar: a resource an agent holds, in the resource's colour, with its
-/// symbol and, when the menu bar shows who holds it, the holding session's name.
+/// symbol and, when the menu bar shows who holds it, the holding session's name. A shared
+/// resource held by more than one session shows how many instead of a name.
 public struct MenuBarBadge: Equatable, Sendable, Identifiable {
     public var key: String
     public var symbol: String
     public var look: ResourceLook
-    /// The holding session's name, as the panel shows it.
+    /// The first holding session's name, as the panel shows it.
     public var holder: String
+    /// How many sessions hold it. More than one only for a shared resource.
+    public var count: Int
+    /// More sessions hold it than its advised number.
+    public var overAdvised: Bool
 
     public var id: String { key }
 
-    public init(key: String, symbol: String, look: ResourceLook, holder: String) {
+    public init(key: String, symbol: String, look: ResourceLook, holder: String, count: Int = 1, overAdvised: Bool = false) {
         self.key = key
         self.symbol = symbol
         self.look = look
         self.holder = holder
+        self.count = count
+        self.overAdvised = overAdvised
     }
+
+    /// Whether the badge shows a count beside its symbol, in place of a name.
+    public var showsCount: Bool { count > 1 }
 }
 
 /// What each badge in the menu bar shows, chosen in Settings, General.

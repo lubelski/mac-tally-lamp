@@ -7,13 +7,19 @@ let screen = Resource.screenKey
 let browser = "browser"
 let phone = "pixel-phone"
 
+extension ResourceClaims {
+    /// The session a connection belongs to, for tests. A connection that has ended belongs to
+    /// none, which no resource is held or waited for by.
+    subscript(_ connection: ConnectionID) -> SessionID { session(of: connection) ?? SessionID(-1) }
+}
+
 /// The rules for one resource. They are the screen's rules from before, run on `screen`.
 @Suite struct ResourceClaimsTests {
     let start = Date(timeIntervalSince1970: 1_800_000_000)
     func at(_ minutes: Double) -> Date { start.addingTimeInterval(minutes * 60) }
 
     /// Claims on the default resources with three agents connected: web, docs, and api.
-    func three() -> (ResourceClaims, SessionID, SessionID, SessionID) {
+    func three() -> (ResourceClaims, ConnectionID, ConnectionID, ConnectionID) {
         var claims = ResourceClaims()
         let web = claims.connect(AgentIdentity(name: "acme-web"))
         let docs = claims.connect(AgentIdentity(name: "docs-site"))
@@ -24,7 +30,7 @@ let phone = "pixel-phone"
     @Test func aFreeResourceGoesToTheFirstToAsk() {
         var (claims, web, _, _) = three()
         do { let value = claims.request(web, resource: screen, purpose: "check Settings", wait: true, now: at(0)); #expect(value == .granted) }
-        #expect(claims.turn(screen).holder == .agent(AgentHold(session: web, purpose: "check Settings", since: at(0), renewedAt: at(0))))
+        #expect(claims.turn(screen).holder == .agent(AgentHold(session: claims[web], connections: [web], purpose: "check Settings", since: at(0), renewedAt: at(0))))
     }
 
     @Test func othersWaitInTheOrderTheyAsked() {
@@ -32,9 +38,9 @@ let phone = "pixel-phone"
         claims.request(web, resource: screen, purpose: "a", wait: true, now: at(0))
         do { let value = claims.request(docs, resource: screen, purpose: "b", wait: true, now: at(1)); #expect(value == .waiting) }
         do { let value = claims.request(api, resource: screen, purpose: "c", wait: true, now: at(2)); #expect(value == .waiting) }
-        #expect(claims.turn(screen).position(of: docs) == 1)
-        #expect(claims.turn(screen).position(of: api) == 2)
-        #expect(claims.turn(screen).position(of: web) == nil)
+        #expect(claims.turn(screen).position(of: claims[docs]) == 1)
+        #expect(claims.turn(screen).position(of: claims[api]) == 2)
+        #expect(claims.turn(screen).position(of: claims[web]) == nil)
     }
 
     @Test func askingWithoutWaitingDoesNotJoinTheLine() {
@@ -50,7 +56,7 @@ let phone = "pixel-phone"
         claims.request(docs, resource: screen, purpose: "b", wait: true, now: at(1))
         claims.request(api, resource: screen, purpose: "c", wait: true, now: at(2))
         do { let value = claims.request(docs, resource: screen, purpose: "b, again", wait: false, now: at(3)); #expect(value == .waiting) }
-        #expect(claims.turn(screen).position(of: docs) == 1)
+        #expect(claims.turn(screen).position(of: claims[docs]) == 1)
         #expect(claims.turn(screen).waiting.first?.purpose == "b, again")
     }
 
@@ -60,8 +66,8 @@ let phone = "pixel-phone"
         claims.request(docs, resource: screen, purpose: "b", wait: true, now: at(1))
         claims.request(api, resource: screen, purpose: "c", wait: true, now: at(2))
         claims.leave(web, resource: screen, now: at(5))
-        #expect(claims.turn(screen).holder == .agent(AgentHold(session: docs, purpose: "b", since: at(5), renewedAt: at(5))))
-        #expect(claims.turn(screen).waiting.map(\.session) == [api])
+        #expect(claims.turn(screen).holder == .agent(AgentHold(session: claims[docs], connections: [docs], purpose: "b", since: at(5), renewedAt: at(5))))
+        #expect(claims.turn(screen).waiting.map(\.session) == [claims[api]])
     }
 
     @Test func disconnectingWhileHoldingHandsTheResourceOn() {
@@ -69,8 +75,8 @@ let phone = "pixel-phone"
         claims.request(web, resource: screen, purpose: "a", wait: true, now: at(0))
         claims.request(docs, resource: screen, purpose: "b", wait: true, now: at(1))
         claims.disconnect(web, now: at(2))
-        #expect(claims.turn(screen).holdingSession == docs)
-        #expect(claims.sessions[web] == nil)
+        #expect(claims.turn(screen).holdingSession == claims[docs])
+        #expect(claims.connections[web] == nil)
     }
 
     @Test func disconnectingWhileWaitingLeavesTheLine() {
@@ -79,8 +85,8 @@ let phone = "pixel-phone"
         claims.request(docs, resource: screen, purpose: "b", wait: true, now: at(1))
         claims.request(api, resource: screen, purpose: "c", wait: true, now: at(2))
         claims.disconnect(docs, now: at(3))
-        #expect(claims.turn(screen).waiting.map(\.session) == [api])
-        #expect(claims.turn(screen).holdingSession == web)
+        #expect(claims.turn(screen).waiting.map(\.session) == [claims[api]])
+        #expect(claims.turn(screen).holdingSession == claims[web])
     }
 
     @Test func leavingTheLineIsNotLettingGo() {
@@ -88,7 +94,7 @@ let phone = "pixel-phone"
         claims.request(web, resource: screen, purpose: "a", wait: true, now: at(0))
         claims.request(docs, resource: screen, purpose: "b", wait: true, now: at(1))
         claims.leave(docs, resource: screen, now: at(2))
-        #expect(claims.turn(screen).holdingSession == web)
+        #expect(claims.turn(screen).holdingSession == claims[web])
         #expect(claims.turn(screen).waiting.isEmpty)
     }
 
@@ -96,7 +102,7 @@ let phone = "pixel-phone"
         var (claims, web, _, _) = three()
         claims.request(web, resource: screen, purpose: "a", wait: true, now: at(0))
         do { let value = claims.request(web, resource: screen, purpose: "", wait: true, now: at(4)); #expect(value == .renewed) }
-        #expect(claims.turn(screen).holder == .agent(AgentHold(session: web, purpose: "a", since: at(0), renewedAt: at(4))))
+        #expect(claims.turn(screen).holder == .agent(AgentHold(session: claims[web], connections: [web], purpose: "a", since: at(0), renewedAt: at(4))))
     }
 
     @Test func skippingTheHolderHandsTheResourceOn() {
@@ -104,7 +110,7 @@ let phone = "pixel-phone"
         claims.request(web, resource: screen, purpose: "a", wait: true, now: at(0))
         claims.request(docs, resource: screen, purpose: "b", wait: true, now: at(1))
         claims.skipHolder(screen, now: at(2))
-        #expect(claims.turn(screen).holdingSession == docs)
+        #expect(claims.turn(screen).holdingSession == claims[docs])
         #expect(claims.takeNotices(for: web) == [ResourceNotice(resource: screen, notice: .skippedByOperator)])
     }
 
@@ -112,7 +118,7 @@ let phone = "pixel-phone"
         var (claims, web, docs, _) = three()
         claims.request(web, resource: screen, purpose: "a", wait: true, now: at(0))
         claims.request(docs, resource: screen, purpose: "b", wait: true, now: at(1))
-        claims.removeFromLine(docs, resource: screen)
+        claims.removeFromLine(claims[docs], resource: screen)
         #expect(claims.turn(screen).waiting.isEmpty)
         #expect(claims.takeNotices(for: docs) == [ResourceNotice(resource: screen, notice: .removedByOperator)])
     }
@@ -122,7 +128,7 @@ let phone = "pixel-phone"
         claims.request(web, resource: screen, purpose: "a", wait: true, now: at(0))
         #expect(claims.holdEnds(screen) == nil)
         do { let value = claims.expireHolds(now: at(120)); #expect(!value) }
-        #expect(claims.turn(screen).holdingSession == web)
+        #expect(claims.turn(screen).holdingSession == claims[web])
     }
 
     @Test func aHoldLapsesTheLimitAfterSomeoneStartsWaiting() {
@@ -133,7 +139,7 @@ let phone = "pixel-phone"
         #expect(claims.holdEnds(screen) == at(40))
         do { let value = claims.expireHolds(now: at(39)); #expect(!value) }
         do { let value = claims.expireHolds(now: at(40)); #expect(value) }
-        #expect(claims.turn(screen).holdingSession == docs)
+        #expect(claims.turn(screen).holdingSession == claims[docs])
         #expect(claims.takeNotices(for: web) == [ResourceNotice(resource: screen, notice: .holdLapsed)])
     }
 
@@ -162,12 +168,12 @@ let phone = "pixel-phone"
         claims.request(docs, resource: phone, purpose: "b", wait: true, now: at(1))
         #expect(claims.holdEnds(phone) == nil)
         do { let value = claims.expireHolds(now: at(600)); #expect(!value) }
-        #expect(claims.turn(phone).holdingSession == web)
+        #expect(claims.turn(phone).holdingSession == claims[web])
     }
 
     @Test func unknownSessionsAndResourcesChangeNothing() {
         var (claims, web, _, _) = three()
-        do { let value = claims.request(SessionID(99), resource: screen, purpose: "a", wait: true, now: at(0)); #expect(value == .busy) }
+        do { let value = claims.request(ConnectionID(99), resource: screen, purpose: "a", wait: true, now: at(0)); #expect(value == .busy) }
         do { let value = claims.request(web, resource: "printer", purpose: "a", wait: true, now: at(0)); #expect(value == .busy) }
         #expect(claims.isIdle)
     }
@@ -177,9 +183,9 @@ let phone = "pixel-phone"
         let first = claims.connect(AgentIdentity(name: "acme-web"))
         let second = claims.connect(AgentIdentity(name: "acme-web"))
         let other = claims.connect(AgentIdentity(name: "docs-site"))
-        #expect(claims.displayName(of: first) == "acme-web #1")
-        #expect(claims.displayName(of: second) == "acme-web #2")
-        #expect(claims.displayName(of: other) == "docs-site")
+        #expect(claims.displayName(of: claims[first]) == "acme-web #1")
+        #expect(claims.displayName(of: claims[second]) == "acme-web #2")
+        #expect(claims.displayName(of: claims[other]) == "docs-site")
     }
 
     @Test func statusIsFromTheAskersPointOfView() {
@@ -222,9 +228,9 @@ let phone = "pixel-phone"
         do { let value = claims.request(web, resource: screen, purpose: "a", wait: true, now: at(0)); #expect(value == .granted) }
         do { let value = claims.request(docs, resource: browser, purpose: "b", wait: true, now: at(0)); #expect(value == .granted) }
         do { let value = claims.request(docs, resource: screen, purpose: "c", wait: true, now: at(1)); #expect(value == .waiting) }
-        #expect(claims.held(by: web) == [screen])
-        #expect(claims.held(by: docs) == [browser])
-        #expect(claims.waitedFor(by: docs) == [screen])
+        #expect(claims.held(by: claims[web]) == [screen])
+        #expect(claims.held(by: claims[docs]) == [browser])
+        #expect(claims.waitedFor(by: claims[docs]) == [screen])
     }
 
     @Test func aSessionThatEndsLetsGoOfEverything() {
@@ -237,10 +243,10 @@ let phone = "pixel-phone"
         claims.request(web, resource: phone, purpose: "a", wait: true, now: at(1))
         claims.request(docs, resource: screen, purpose: "b", wait: true, now: at(1))
         claims.disconnect(web, now: at(2))
-        #expect(claims.held(by: web).isEmpty)
-        #expect(claims.waitedFor(by: web).isEmpty)
+        #expect(claims.held(by: claims[web]).isEmpty)
+        #expect(claims.waitedFor(by: claims[web]).isEmpty)
         #expect(claims.turn(browser).holder == nil)
-        #expect(claims.turn(screen).holdingSession == docs)
+        #expect(claims.turn(screen).holdingSession == claims[docs])
         #expect(claims.turn(phone).waiting.isEmpty)
     }
 
@@ -250,7 +256,7 @@ let phone = "pixel-phone"
         claims.request(web, resource: screen, purpose: "a", wait: true, now: at(0))
         claims.request(web, resource: browser, purpose: "a", wait: true, now: at(0))
         claims.leave(web, resource: screen, now: at(1))
-        #expect(claims.held(by: web) == [browser])
+        #expect(claims.held(by: claims[web]) == [browser])
     }
 
     @Test func theLoudestAgentHoldColoursTheMenuBar() {
@@ -298,7 +304,7 @@ let phone = "pixel-phone"
     let start = Date(timeIntervalSince1970: 1_800_000_000)
     func at(_ minutes: Double) -> Date { start.addingTimeInterval(minutes * 60) }
 
-    func two() -> (ResourceClaims, SessionID, SessionID) {
+    func two() -> (ResourceClaims, ConnectionID, ConnectionID) {
         var claims = ResourceClaims()
         let web = claims.connect(AgentIdentity(name: "acme-web"))
         let docs = claims.connect(AgentIdentity(name: "docs-site"))
@@ -323,7 +329,7 @@ let phone = "pixel-phone"
         claims.setDoNotDisturb(true, for: screen, now: at(0))
         claims.request(web, resource: screen, purpose: "a", wait: true, now: at(1))
         claims.setDoNotDisturb(false, for: screen, now: at(9))
-        #expect(claims.turn(screen).holdingSession == web)
+        #expect(claims.turn(screen).holdingSession == claims[web])
         #expect(!claims.turn(screen).doNotDisturb)
     }
 
@@ -333,14 +339,14 @@ let phone = "pixel-phone"
         claims.request(docs, resource: screen, purpose: "b", wait: true, now: at(1))
         claims.setDoNotDisturb(true, for: screen, now: at(2))
         // The agent keeps it, and is asked to finish.
-        #expect(claims.turn(screen).holdingSession == web)
+        #expect(claims.turn(screen).holdingSession == claims[web])
         #expect(claims.turn(screen).agentHold?.askedToFinish == true)
         #expect(claims.turn(screen).doNotDisturb)
         // The person is first in line, and the agents already waiting keep their order behind.
         let status = claims.status(of: screen, for: docs)!
         #expect(status.waiting.map(\.isOperator) == [true, false])
         #expect(status.yourPosition == 2)
-        #expect(claims.turn(screen).position(of: docs) == 2)
+        #expect(claims.turn(screen).position(of: claims[docs]) == 2)
         #expect(status.holder?.isAskedToFinish == true)
         // The agent hears it on its next call, once.
         #expect(claims.takeNotices(for: web) == [ResourceNotice(resource: screen, notice: .askedToFinish)])
@@ -348,7 +354,7 @@ let phone = "pixel-phone"
         // When the agent lets go, the person gets it before anyone else.
         claims.leave(web, resource: screen, now: at(3))
         #expect(claims.turn(screen).holder == .operator(since: at(3)))
-        #expect(claims.turn(screen).waiting.map(\.session) == [docs])
+        #expect(claims.turn(screen).waiting.map(\.session) == [claims[docs]])
     }
 
     @Test func takeNowEndsTheAgentsHoldAtOnce() {
@@ -358,11 +364,11 @@ let phone = "pixel-phone"
         claims.setDoNotDisturb(true, for: screen, now: at(2))
         claims.takeNow(screen, now: at(3))
         #expect(claims.turn(screen).holder == .operator(since: at(3)))
-        #expect(claims.turn(screen).waiting.map(\.session) == [docs])
+        #expect(claims.turn(screen).waiting.map(\.session) == [claims[docs]])
         // Losing it says more than having been asked to finish, so the agent hears only that.
         #expect(claims.takeNotices(for: web) == [ResourceNotice(resource: screen, notice: .takenByOperator)])
         // It is not put back in line. It asks again if it still wants the resource.
-        #expect(claims.turn(screen).position(of: web) == nil)
+        #expect(claims.turn(screen).position(of: claims[web]) == nil)
     }
 
     @Test func offWhileWaitingLeavesTheLineAndWithdrawsTheAsk() {
@@ -370,7 +376,7 @@ let phone = "pixel-phone"
         claims.request(web, resource: screen, purpose: "a", wait: true, now: at(0))
         claims.setDoNotDisturb(true, for: screen, now: at(1))
         claims.setDoNotDisturb(false, for: screen, now: at(2))
-        #expect(claims.turn(screen).holdingSession == web)
+        #expect(claims.turn(screen).holdingSession == claims[web])
         #expect(claims.turn(screen).agentHold?.askedToFinish == false)
         #expect(!claims.turn(screen).doNotDisturb)
         // It had not heard yet, so it does not hear it now.
@@ -404,7 +410,7 @@ let phone = "pixel-phone"
         #expect(!claims.doNotDisturbForAll)
         #expect(!claims.turn(screen).doNotDisturb)
         #expect(!claims.turn(browser).doNotDisturb)
-        #expect(claims.turn(browser).holdingSession == web)
+        #expect(claims.turn(browser).holdingSession == claims[web])
         // The phone's switch was on before, so it stays on.
         #expect(claims.turn(phone).holder == .operator(since: at(1)))
     }

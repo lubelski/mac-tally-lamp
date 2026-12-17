@@ -1,23 +1,31 @@
 import Foundation
 import MacTallyLampCore
+import MacTallyLampMCP
 
 /// What `mac-tally-lamp-ctl` was asked to do, read from its arguments.
 public struct ControlInvocation: Equatable, Sendable {
     public enum Command: Equatable, Sendable {
         /// Hold a resource while a command runs.
         case hold(HoldOptions)
-        /// Print who holds and waits for each resource.
-        case status
+        /// Print the resources, with what each covers and who has it.
+        case list
+        /// Print who holds and waits for one resource, or every one when nil.
+        case status(String?)
+        /// Print what an agent reads when it connects.
+        case guidance
         case help
     }
 
     public var command: Command
     /// The folder after `--data-folder`, for an app started with the same one.
     public var dataFolder: URL?
+    /// The session key after `--session`, which joins this run to that session.
+    public var session: String?
 
-    public init(command: Command, dataFolder: URL? = nil) {
+    public init(command: Command, dataFolder: URL? = nil, session: String? = nil) {
         self.command = command
         self.dataFolder = dataFolder
+        self.session = session
     }
 }
 
@@ -67,55 +75,98 @@ public enum ControlArguments {
     /// How long `hold` waits in line when not told, the same as `request_resource`.
     public static let defaultWait = 300
 
-    public static let usage = """
-        Usage:
-          mac-tally-lamp-ctl hold <resource> [--as <name>] [--purpose <text>] [--wait <seconds>] -- <command> [<argument> ...]
-          mac-tally-lamp-ctl status
+    /// The option that names the session explicitly.
+    public static let sessionArgument = "--session"
 
-        hold     Gets the resource from Tally Lamp, waiting in line for it if someone else holds it,
-                 runs the command, and lets go when the command exits. Exits with the command's code.
-                 --as        How to show the holder. Defaults to the working folder's name.
-                 --purpose   What the command does with the resource. The person at the Mac sees it.
-                 --wait      How long to wait in line, in seconds. Defaults to 300. 0 does not wait.
-        status   Prints who holds and waits for each resource.
+    /// The usage text. Each verb's line comes from `Affordances`, as the MCP tools do.
+    public static var usage: String {
+        func line(_ verb: String, _ text: String) -> String {
+            "  " + verb.padding(toLength: 10, withPad: " ", startingAt: 0) + text
+        }
+        let verbs = Affordances.all.compactMap { affordance -> String? in
+            switch affordance.command {
+            case .verb(let verb): line(verb, affordance.summary)
+            case .partOf(let verb, let because): line("", "\(verb) also \(affordance.summary.prefix(1).lowercased() + affordance.summary.dropFirst().dropLast()): \(because).")
+            }
+        }
+        return """
+            Usage:
+              mac-tally-lamp-ctl hold <resource> [--as <name>] [--purpose <text>] [--wait <seconds>] -- <command> [<argument> ...]
+              mac-tally-lamp-ctl list
+              mac-tally-lamp-ctl status [<resource>]
+              mac-tally-lamp-ctl guidance
 
-        Both take --data-folder <path> to reach an app started with the same folder.
-        Exit codes of its own: 64 wrong arguments or no such resource, 69 Tally Lamp not running,
-        75 the resource was not free in time, 127 the command could not be started.
-        """
+            \(verbs.joined(separator: "\n"))
+
+            hold runs the command once it holds the resource, and exits with the command's code.
+              --as        How to show the session. Defaults to the working folder's name.
+              --purpose   What the command does with the resource. The person at the Mac sees it.
+              --wait      How long to wait in line, in seconds. Defaults to 300. 0 does not wait.
+
+            Every verb takes:
+              --session <key>      The session to belong to. Defaults to $\(SessionKey.environmentVariable), then
+                                   $\(SessionKey.claudeCodeVariable), then the nearest process above that is not a shell.
+              --data-folder <path> Reach an app started with the same folder.
+            Exit codes of its own: 64 wrong arguments or no such resource, 69 Tally Lamp not running,
+            75 the resource was not free in time, 127 the command could not be started.
+            """
+    }
 
     /// Reads the arguments after the executable's own path.
     public static func parse(_ arguments: [String]) throws -> ControlInvocation {
         var rest = arguments[...]
         var dataFolder: URL?
+        var session: String?
 
         func value(after option: String) throws -> String {
             guard let value = rest.popFirst(), value != "--" else { throw UsageError("\(option) needs a value.") }
             return value
         }
-        func readDataFolder() throws {
-            let path = try value(after: AppPaths.dataFolderArgument)
-            dataFolder = URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory)
+        /// Reads an option every verb takes. False when `option` is not one.
+        func readShared(_ option: String) throws -> Bool {
+            switch option {
+            case AppPaths.dataFolderArgument:
+                let path = try value(after: option)
+                dataFolder = URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory)
+            case sessionArgument:
+                let key = try value(after: option).trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !key.isEmpty else { throw UsageError("\(option) needs a value.") }
+                session = key
+            default:
+                return false
+            }
+            return true
+        }
+        func invocation(_ command: ControlInvocation.Command) -> ControlInvocation {
+            ControlInvocation(command: command, dataFolder: dataFolder, session: session)
         }
 
-        while rest.first == AppPaths.dataFolderArgument {
+        while let first = rest.first, first == AppPaths.dataFolderArgument || first == sessionArgument {
             rest.removeFirst()
-            try readDataFolder()
+            _ = try readShared(first)
         }
-        guard let verb = rest.popFirst() else { return ControlInvocation(command: .help, dataFolder: dataFolder) }
+        guard let verb = rest.popFirst() else { return invocation(.help) }
 
         switch verb {
         case "help", "--help", "-h":
-            return ControlInvocation(command: .help, dataFolder: dataFolder)
+            return invocation(.help)
 
-        case "status":
+        case Affordances.list.verb, Affordances.guidance.verb:
             while let option = rest.popFirst() {
-                guard option == AppPaths.dataFolderArgument else { throw UsageError("status takes no \(option).") }
-                try readDataFolder()
+                guard try readShared(option) else { throw UsageError("\(verb) takes no \(option).") }
             }
-            return ControlInvocation(command: .status, dataFolder: dataFolder)
+            return invocation(verb == Affordances.list.verb ? .list : .guidance)
 
-        case "hold":
+        case Affordances.status.verb:
+            var resource: String?
+            while let option = rest.popFirst() {
+                if try readShared(option) { continue }
+                guard resource == nil, !option.hasPrefix("-") else { throw UsageError("status takes no \(option).") }
+                resource = option
+            }
+            return invocation(.status(resource))
+
+        case Affordances.request.verb:
             guard let resource = rest.popFirst(), !resource.hasPrefix("-") else {
                 throw UsageError("hold needs a resource, such as: hold screen -- <command>")
             }
@@ -135,16 +186,16 @@ public enum ControlArguments {
                         throw UsageError("--wait needs a whole number of seconds, not \(text).")
                     }
                     options.wait = seconds
-                case AppPaths.dataFolderArgument:
-                    try readDataFolder()
                 default:
-                    throw UsageError("hold does not know \(option). Put the command after --.")
+                    guard try readShared(option) else {
+                        throw UsageError("hold does not know \(option). Put the command after --.")
+                    }
                 }
             }
             guard !options.command.isEmpty else {
                 throw UsageError("hold needs a command after --, such as: hold \(resource) -- make test")
             }
-            return ControlInvocation(command: .hold(options), dataFolder: dataFolder)
+            return invocation(.hold(options))
 
         default:
             throw UsageError("There is no command \(verb).")

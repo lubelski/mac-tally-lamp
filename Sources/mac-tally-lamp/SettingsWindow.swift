@@ -244,7 +244,10 @@ private struct SessionRow: View {
                 .foregroundStyle(.secondary)
         } label: {
             Text(claims.displayName(of: session))
-            Text([identity?.client, identity?.folder].compactMap(\.self).joined(separator: " · "))
+            let count = claims.connections(of: session).count
+            // One session may be several connections: its MCP server and the commands it runs.
+            Text([claims.clients(of: session), identity?.folder, count > 1 ? "\(count) connections" : nil]
+                .compactMap(\.self).joined(separator: " · "))
         }
     }
 
@@ -322,6 +325,7 @@ struct DebuggingSettingsView: View {
                     LabeledContent("Not listening", value: "Stopped")
                 }
                 LabeledContent("Sessions connected", value: "\(service.claims.sessions.count)")
+                LabeledContent("Connections", value: "\(service.claims.connections.count)")
             }
             Section("Data") {
                 LabeledContent("Data folder") {

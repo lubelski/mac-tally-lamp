@@ -18,10 +18,14 @@ public struct ResourceStatus: Codable, Sendable, Equatable {
         /// True when the agent holds the resource and the person at the Mac has asked it to
         /// finish. Left out otherwise.
         public var askedToFinish: Bool?
+        /// True when your session holds the resource through another of its connections, such
+        /// as a `mac-tally-lamp-ctl hold` the agent runs, and not through the one asking. That
+        /// connection lets go of it, not this one. Left out otherwise.
+        public var throughAnotherConnection: Bool?
 
         public init(
             name: String, isOperator: Bool, purpose: String?, since: Date, isYou: Bool, client: String? = nil,
-            askedToFinish: Bool? = nil
+            askedToFinish: Bool? = nil, throughAnotherConnection: Bool? = nil
         ) {
             self.name = name
             self.isOperator = isOperator
@@ -30,6 +34,7 @@ public struct ResourceStatus: Codable, Sendable, Equatable {
             self.isYou = isYou
             self.client = client
             self.askedToFinish = askedToFinish
+            self.throughAnotherConnection = throughAnotherConnection
         }
 
         /// The person at the Mac, holding or waiting since `since`.
@@ -38,28 +43,50 @@ public struct ResourceStatus: Codable, Sendable, Equatable {
         }
 
         public var isAskedToFinish: Bool { askedToFinish == true }
+        public var isThroughAnotherConnection: Bool { throughAnotherConnection == true }
     }
 
     public static let operatorName = "the person at the Mac"
 
     public var resource: Resource
+    /// Who holds it: for a shared resource held by several, your own hold when you have one,
+    /// and the first holder otherwise.
     public var holder: Party?
+    /// Everyone who holds it, in the order they got it. Left out while nobody does. A helper
+    /// older than shared resources reads only `holder`.
+    public var holders: [Party]?
     /// The line in order. The person at the Mac is first when they wait.
     public var waiting: [Party]
-    /// When the holding agent's hold lapses, while someone waits and the resource has a limit.
+    /// When the hold lapses, while someone waits and the resource has a limit: your own hold's
+    /// when you have one, otherwise the first to lapse.
     public var holdEnds: Date?
     /// The resource's Do Not Disturb switch.
     public var doNotDisturb: Bool
 
-    public init(resource: Resource, holder: Party?, waiting: [Party], holdEnds: Date?, doNotDisturb: Bool) {
+    public init(
+        resource: Resource, holder: Party?, holders: [Party]? = nil, waiting: [Party], holdEnds: Date?, doNotDisturb: Bool
+    ) {
         self.resource = resource
         self.holder = holder
+        self.holders = holders ?? holder.map { [$0] }
         self.waiting = waiting
         self.holdEnds = holdEnds
         self.doNotDisturb = doNotDisturb
     }
 
-    public var youHold: Bool { holder?.isYou == true }
+    /// Everyone who holds it, from `holders`, or from `holder` in a reply from an older app.
+    public var allHolders: [Party] { holders ?? holder.map { [$0] } ?? [] }
+
+    /// The agent sessions that hold it.
+    public var agentHolders: [Party] { allHolders.filter { !$0.isOperator } }
+
+    public var youHold: Bool { allHolders.contains { $0.isYou } }
+
+    /// Your own hold, when you have one.
+    public var yourHold: Party? { allHolders.first { $0.isYou } }
+
+    /// More sessions hold this shared resource than its advised number.
+    public var isOverAdvised: Bool { resource.isOverAdvised(agentHolders.count) }
 
     /// Your place in line, from 1, or nil when you are not waiting.
     public var yourPosition: Int? { waiting.firstIndex { $0.isYou }.map { $0 + 1 } }

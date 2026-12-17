@@ -12,6 +12,11 @@ import SwiftUI
 /// Every badge has a slot of one width for its symbol, so in "the resource" every badge is the
 /// same width, and a badge coming or going moves only the badges on its left: the status item
 /// grows and shrinks from its left edge.
+///
+/// A shared resource held by more than one session shows how many beside its symbol, in place
+/// of a name. The count sits in a slot two digits wide, in digits of one width, so it can go from
+/// 2 to 99 without the badge changing width. Past the resource's advised number, the count is
+/// underlined.
 enum MenuBarDot {
     /// The canvas for the ring and the unreachable mark: the menu bar's 18 points high, and
     /// narrow, with room for the mark alone.
@@ -33,6 +38,10 @@ enum MenuBarDot {
     static let nameGap: CGFloat = 3
     static let nameMaxWidth: CGFloat = 120
     static var nameFont: NSFont { .systemFont(ofSize: 11, weight: .semibold) }
+    /// The count's font, with digits of one width.
+    static var countFont: NSFont { .monospacedDigitSystemFont(ofSize: 11, weight: .semibold) }
+    /// The count's slot: two digits wide, so 2 to 99 take the same room.
+    static var countSlotWidth: CGFloat { textWidth("88", countFont) }
 
     static func image(_ mark: MenuBarMark, shows: MenuBarShows = .resource) -> NSImage {
         if case .held(let badges) = mark {
@@ -60,14 +69,25 @@ enum MenuBarDot {
     /// The width a badge takes, given what it shows.
     static func badgeWidth(_ badge: MenuBarBadge, shows: MenuBarShows) -> CGFloat {
         var width = badgePadding * 2 + symbolSlot.width
-        if shows == .resourceAndHolder {
+        if badge.showsCount {
+            width += nameGap + countWidth(badge.count)
+        } else if shows == .resourceAndHolder {
             width += nameGap + nameWidth(badge.holder) + 1
         }
         return ceil(width)
     }
 
     private static func nameWidth(_ name: String) -> CGFloat {
-        min(nameMaxWidth, ceil(NSAttributedString(string: name, attributes: [.font: nameFont]).size().width))
+        min(nameMaxWidth, textWidth(name, nameFont))
+    }
+
+    /// The room a count takes: its slot, or more for three digits or more.
+    private static func countWidth(_ count: Int) -> CGFloat {
+        max(countSlotWidth, textWidth("\(count)", countFont))
+    }
+
+    private static func textWidth(_ text: String, _ font: NSFont) -> CGFloat {
+        ceil(NSAttributedString(string: text, attributes: [.font: font]).size().width)
     }
 
     private static func badgesImage(_ badges: [MenuBarBadge], shows: MenuBarShows) -> NSImage {
@@ -119,6 +139,23 @@ enum MenuBarDot {
                 x: slot.midX - drawn.width / 2, y: slot.midY - drawn.height / 2, width: drawn.width, height: drawn.height))
         }
 
+        if badge.showsCount {
+            let count = NSAttributedString(string: "\(badge.count)", attributes: [.font: countFont, .foregroundColor: ink])
+            let size = count.size()
+            let slotWidth = countWidth(badge.count)
+            let origin = CGPoint(x: slot.maxX + nameGap + (slotWidth - size.width) / 2, y: rect.midY - ceil(size.height) / 2 - 0.5)
+            count.draw(at: origin)
+            if badge.overAdvised {
+                // A thin line under the count: quiet, and it takes no room.
+                let underline = NSBezierPath()
+                underline.move(to: CGPoint(x: origin.x, y: rect.minY + 2.5))
+                underline.line(to: CGPoint(x: origin.x + size.width, y: rect.minY + 2.5))
+                underline.lineWidth = 1
+                ink.setStroke()
+                underline.stroke()
+            }
+            return
+        }
         guard shows == .resourceAndHolder else { return }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail

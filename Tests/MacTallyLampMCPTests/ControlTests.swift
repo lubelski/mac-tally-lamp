@@ -22,7 +22,7 @@ import Testing
 
     @Test func theDataFolderMayComeFirstOrAmongTheOptions() throws {
         let first = try ControlArguments.parse(["--data-folder", "/tmp/a", "status"])
-        #expect(first.command == .status)
+        #expect(first.command == .status(nil))
         #expect(first.dataFolder?.path == "/tmp/a")
         let among = try ControlArguments.parse(["hold", "screen", "--data-folder", "/tmp/b", "--", "true"])
         #expect(among.dataFolder?.path == "/tmp/b")
@@ -46,7 +46,7 @@ import Testing
         ["hold", "screen", "--wait", "-1", "--", "true"],
         ["hold", "screen", "--purpose"],
         ["hold", "screen", "make", "test"],
-        ["status", "screen"],
+        ["status", "screen", "sound"],
         ["claim", "screen"],
     ])
     func wrongArgumentsSayHow(arguments: [String]) {
@@ -58,7 +58,7 @@ import Testing
 @Suite struct ResourceHoldTests {
     let service = LampService()
 
-    func lamp(as name: String = "acme-web") -> (ServiceLamp, SessionID) {
+    func lamp(as name: String = "acme-web") -> (ServiceLamp, ConnectionID) {
         let session = service.connect(AgentIdentity(name: name, client: "mac-tally-lamp-ctl"))
         return (ServiceLamp(service: service, session: session), session)
     }
@@ -68,8 +68,8 @@ import Testing
         let options = HoldOptions(resource: "Pixel phone", name: "nightly build", purpose: "install", command: ["true"])
         let acquired = try await ResourceHold.acquire(options, lamp: lamp, report: { _ in })
         #expect(acquired == .held(phone))
-        #expect(service.claims.turn(phone).holdingSession == session)
-        #expect(service.claims.displayName(of: session) == "nightly build")
+        #expect(service.claims.turn(phone).holdingSession == service.claims[session])
+        #expect(service.claims.displayName(of: service.claims[session]) == "nightly build")
         await ResourceHold.release(phone, lamp: lamp)
         #expect(service.claims.turn(phone).isIdle)
     }
@@ -104,7 +104,7 @@ import Testing
             HoldOptions(resource: "screen", wait: 30, command: ["true"]), lamp: lamp, pollInterval: .milliseconds(10),
             report: { reported.add($0) })
         #expect(acquired == .held(screen))
-        #expect(service.claims.turn(screen).holdingSession == session)
+        #expect(service.claims.turn(screen).holdingSession == service.claims[session])
         #expect(reported.all == ["Number 1 in line for `screen`. docs-site holds it."])
     }
 

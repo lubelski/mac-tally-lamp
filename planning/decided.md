@@ -10,21 +10,38 @@ What the app does and why. The first choices were made when the app was scaffold
 
 **Only the person changes the list.** Agents read it. Asking for a name that is not on the list is an error whose text gives the names that are. Chosen in building: an agent may also give a short name in another case, or the name people see ("Pixel phone"), and it means that resource.
 
-**Every resource is one at a time.** Each has its own holder and its own line, with the same rules: first come first served, and when the holder lets go, the first in line gets it.
+**A resource is one at a time or shared** (2026-12-16; before then every resource was one at a time). One at a time, the default, has its own holder and its own line: first come first served, and when the holder lets go, the first in line gets it. A shared resource goes at once to every session that asks, whatever the count, with no line. The owner's words: agent-browser "is not a singleton, and agents may use it as needed, but I'd be nice if they notified the screen that it is in use", and on a number: "advisory / we-trust-people-to-play-nice is fine for now".
+- A shared resource has an optional advised number. Past it, the answer to the agent, from the MCP tools and the command, says how many hold it and that this is over the number, and still grants it. That this is what "advisory" means is the builder's reading.
+- Do Not Disturb on a shared resource: new requests wait in line as for a one-at-a-time resource, and every holder is asked to finish. The person gets it when the last holder lets go. Take now takes it from all of them. When Do Not Disturb goes off, everyone waiting gets it at once.
+- A list saved before shared resources decodes as one at a time. No shipped default is shared, and the owner's own resources stay one at a time until he changes them in Settings.
+- Chosen in building: a resource changed to shared gives it at once to everyone in its line. One changed back to one at a time keeps its holders until they let go, and new requests wait.
+- Chosen in building: while the person waits, each holder's hold limit runs on its own, counted as for a one-at-a-time hold.
 
-**A session can hold or wait for more than one resource.** It holds and waits for each on its own. A session that ends lets go of everything it held and leaves every line.
+**A session can hold or wait for more than one resource.** It holds and waits for each on its own.
+
+**One session per agent, however it connects** (2026-12-16). Holds and places in line belong to a session key, not a connection. The owner's words: "more imporant than bulk is that the session can use a stable identifier". The key comes from, in order: `--session <key>` on the command or `TALLY_LAMP_SESSION` in the environment, then the harness's session id (`CLAUDE_CODE_SESSION_ID`, which Claude Code sets in both its shell and the MCP servers it starts), then the nearest ancestor process that is not a shell, by its process id. Connections with one key show as one session in the menu bar, the panel, Settings, and the answers. Asking for a resource the session holds through another connection renews the hold, and is not a second holder or a wait. Each connection lets go only of what it asked for: a connection that ends drops only its own holds and its own places in line, and the session's hold ends when the last connection that asked for it lets go. Chosen in building:
+- A hold remembers every connection of the session that asked for it, and a place in line likewise. A release through a connection that never asked changes nothing, and the answer says the session holds it through another connection.
+- Asking without waiting through a new connection, while the session waits through another, does not join that place in line.
+- A connection joins its session with its first message, the `hello` every helper sends first. A helper from before keys sends none, so each of its connections is a session of its own, as before.
+- The session shows the name its connections last gave, preferring a name an agent chose over one made from its folder, so a `hold` without `--as` does not undo `request_resource`'s `name`. A `hold --as` renames the session while it runs. Settings, Agents lists each session's clients and how many connections it has.
+- The session goes when its last connection ends. The same key later starts a new session.
+- Shells skipped on the way up: sh, bash, zsh, dash, ksh, mksh, tcsh, csh, fish, nu, elvish, xonsh, by name.
 
 **Chosen in building: a resource taken off the list drops its holder and its line,** and each agent in them hears it on its next call.
 
 ## How agents reach the app
 
-**A stdio MCP server inside the app bundle, one copy per agent session, talking to the app over a Unix socket.** The agent's client starts `mac-tally-lamp-mcp`, which holds one socket connection to the app for the session's life. When the session ends, crash included, the connection closes and the app drops everything the session held and its place in every line. A shared HTTP server would need leases and heartbeats to notice a dead agent, and could not tell sessions apart.
+**A stdio MCP server inside the app bundle, one copy per agent session, talking to the app over a Unix socket.** The agent's client starts `mac-tally-lamp-mcp`, which holds one socket connection to the app for the session's life. When the session ends, crash included, the connection closes and the app drops everything that connection asked for and its places in every line. Commands the agent runs connect on their own and join the same session by its key (see Resources). A shared HTTP server would need leases and heartbeats to notice a dead agent, and could not tell sessions apart.
 
-**Four MCP tools:** `list_resources`, `request_resource`, `release_resource`, and `resource_status`. `request_resource` takes the resource, waits inside the call, and renews the hold when called again while holding. `resource_status` with no resource reports all of them. They replaced the three screen tools with no transition, since no copy of the app was installed anywhere.
+**Four MCP tools:** `list_resources`, `request_resource`, `release_resource`, and `resource_status`. No bulk request: the owner put a stable session ahead of it, and it is not built. `request_resource` takes the resource, waits inside the call, and renews the hold when called again while holding. `resource_status` with no resource reports all of them. They replaced the three screen tools with no transition, since no copy of the app was installed anywhere.
 
 **An agent is named after its working folder**, with the worktree after it: `acme-web (wt-03)`. Two sessions with the same name get their numbers. Chosen in building: a session has one name across every resource, and the `name` that `request_resource` takes renames it for all of them, since the name says who the session is, not what it does.
 
-**A command for scripts, beside the MCP helper in the bundle:** `mac-tally-lamp-ctl hold <resource> [--as <name>] [--purpose <text>] [--wait <seconds>] -- <command>` gets the resource, runs the command, and lets go when the command exits, with the command's exit code. A hold lasts only as long as its connection to the app, so a command that claimed and exited would hold nothing. That is why it wraps the work. `mac-tally-lamp-ctl status` prints who holds and waits for what. Chosen in building:
+**A command for scripts, beside the MCP helper in the bundle:** `mac-tally-lamp-ctl hold <resource> [--as <name>] [--purpose <text>] [--wait <seconds>] -- <command>` gets the resource, runs the command, and lets go when the command exits, with the command's exit code. A hold lasts only as long as its connection to the app, so a command that claimed and exited would hold nothing. That is why it wraps the work. `mac-tally-lamp-ctl status` prints who holds and waits for what.
+
+**The command matches the MCP tools' affordances** (2026-12-16): the owner's words, "we should keep the CLI and MCP in sync in terms of affordances". `list` matches `list_resources`, `hold` matches `request_resource` and, by ending, `release_resource`, `status [<resource>]` matches `resource_status`, and `guidance` prints the instructions an agent reads when it connects. One table, `Affordances`, lists each with its MCP form and its command form, the MCP tools' names and the command's verbs and usage are read from it, and a test fails when the tools or the verbs drift from it. Chosen in building: `guidance` reads the list from the app's preferences, as the MCP server does, so it works with the app quit. `list`, `status`, and `guidance` never start the app.
+
+Chosen in building, for `hold`:
 - `--wait` defaults to 300 seconds, as `request_resource` does, with no upper limit.
 - Its own exit codes come from `sysexits.h`: 64 for wrong arguments or a resource not on the list, 69 when the app is not running, 75 when the resource was not free in time. 127 means the command could not start, as in a shell, and a command ended by a signal exits with 128 plus the signal.
 - `hold` starts the app in the background when it is not running, as the MCP helper does. `status` only reads, so it never does.
@@ -63,6 +80,11 @@ This is how the person at the Mac takes part. It replaced claiming and taking th
 
 **Each resource has a symbol,** an SF Symbols name, for its badge. The shipped defaults: Screen `display`, Sound `speaker.wave.2.fill`, Browser `globe`, Pixel phone `smartphone`, E-reader `book.closed`. A list saved before symbols gets those by short name, and any other resource, or a new one, gets the fallback, `circle.fill`. Choosing a symbol in Settings comes with the rebuilt edit sheet.
 
+**A shared resource held by more than one session shows how many beside its symbol** (2026-12-16), in place of a name when the menu bar shows who holds it. Still one badge per resource. Chosen in building:
+- The count sits in a slot two digits wide, in digits of one width, so 2 through 99 keep one badge width and the count going from 9 to 10 moves nothing. Going from one holder to two widens the badge once, by the slot, and three digits widen it again.
+- Past the advised number, the count is underlined: a one-point line under the digits, in the badge's ink, taking no room.
+- VoiceOver and the tooltip say "Agent browser (3 sessions)".
+
 **Settings, General, "Menu bar shows":** the resource (its symbol alone, the default), or the resource and who holds it (its symbol and the holding session's name, the name the panel shows, which an agent sets with `request_resource`'s `name`). Stored with the app's preferences as `MenuBarShows`. Text badges, Proposed C in the design, are not built.
 
 Chosen in building:
@@ -76,6 +98,7 @@ Chosen in building:
 - The status line reads "Free", "acme-web (wt-02) · 4 min · docs-site is waiting" (or "· 2 waiting"), "Do Not Disturb since 2:02 PM", or "Asked acme-web (wt-02) to finish · 20 s ago". It stays on one line and is cut short before the switch.
 - "Take now", with "Ends its turn without waiting", shows under a line only while its switch is on over an agent's hold. It is added below the line, so the line's name, status, and switch keep their place, and the lines below move down.
 - In the panel, white is drawn in the text colour, so it shows on a light panel too.
+- A shared resource held by more than one session reads "3 hold it", with "· over the 2 advised" past its number, and a second grey line lists the sessions, up to two lines, cut short after. Asked to finish, it reads "Asked 3 to finish · 20 s ago". Take now's note reads "Ends every turn without waiting".
 
 **The panel is a view, so the render script draws it.** The window the system puts it in cannot be drawn offscreen, so the script draws the view alone, in four states: agents at work, on a call, asked to finish, and nothing held.
 
@@ -89,6 +112,7 @@ Chosen in building:
   - The grey line reads "browser · an agent keeps it 10 minutes while others wait", or "pixel-phone · no hold limit".
   - Menu bar badge is a pop-up of system symbols, each shown as itself with its name: the five defaults' symbols, the plain circle new resources get, and fifteen common devices and apps (keyboard, microphone, headphones, camera, video, printer, TV, laptop, desktop, iPad, external drive, server, processor, terminal, game controller). A symbol set some other way stays on offer.
   - Hold limits on offer are 5, 10, 15, 30, and 60 minutes, and no limit. A value set some other way stays on offer.
+  - "Agents hold it" is two radio buttons, One at a time and Shared, then "Advised number", a pop-up of None, 2, 3, 4, 5, 8, 10, 15, and 20 at once, kept on offer when set some other way. The advised number's row is always there, turned off for one at a time, so the sheet keeps its height. The grey line under a row adds "shared" or "shared, 8 advised".
   - For a new resource, the short name follows the name ("Studio speakers" makes `studio-speakers`) until the person types one. Save stays off while the name is empty, or the short name is not lower-case letters, digits, and hyphens, or is taken, and the sheet says which.
   - Remove takes a resource off at once, with no confirmation, as before. Changing a resource's short name takes the old one off the list. Either way its holder and line are told on their next call.
 - **Agents:** one page, with a section each for Claude Code, Other agents, and Shell, stacked top to bottom, each showing what to copy with a Copy button. Shell shows `mac-tally-lamp-ctl hold <resource> -- <command>` with the command's real path. Then Connected now, saying what each session has and waits for, such as "Has Browser · waiting for Screen". The one hold limit that was here is gone, since each resource has its own. Chosen in building, then changed: the three were first tabs in a segmented control, and became sections on one page so every way of connecting shows at once (2026-12-16).
@@ -97,6 +121,7 @@ Chosen in building:
   - The text comes from `AgentGuidance` in the core library, which the MCP server sends as its instructions, so the pane and the server cannot drift. The pane lays the same words out as headings, rows, and bullets.
   - Each resource shows its short name and colour, then what holding it covers and its hold limit. The name people see, which the server's text gives in brackets, is left out, as drawn.
   - One grey line closes it: "Written by Tally Lamp. It can be viewed here, not edited."
+  - A shared resource's entry says so after what it covers: "Shared: several agents may hold it at once, and 8 at a time is advised." A rule says a shared resource goes to every agent that asks, that they still request and release it, and that past the number the answer says so and they still get it. The opening paragraph says most resources are one at a time and a shared one is used by several at once.
 
 **The panel has Check for Updates…** between Settings… and Quit Tally Lamp, asked for by the owner on 2026-12-16. It calls the same Sparkle updater as Settings, General. Chosen in building: a build that cannot update itself, such as one from `scripts/bundle.sh` alone, shows the item turned off rather than hiding it, so the items below never move.
 

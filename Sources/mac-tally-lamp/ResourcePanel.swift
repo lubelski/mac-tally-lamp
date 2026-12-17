@@ -89,7 +89,7 @@ struct ResourceLine: View {
     let now: Date
     let service: LampService
 
-    private var agentHolds: Bool { status.holder.map { !$0.isOperator } ?? false }
+    private var agentHolds: Bool { !status.agentHolders.isEmpty }
     private var key: String { status.resource.key }
 
     var body: some View {
@@ -106,6 +106,15 @@ struct ResourceLine: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .padding(.leading, ResourceDot.diameter + 8)
+                    if let holders = PanelText.holdersLine(status) {
+                        // A shared resource held by several: who they are, under the count.
+                        Text(holders)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                            .truncationMode(.tail)
+                            .padding(.leading, ResourceDot.diameter + 8)
+                    }
                 }
                 // A long status line stops before the switch rather than running under it.
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -123,7 +132,7 @@ struct ResourceLine: View {
                 HStack(spacing: 8) {
                     Button("Take now") { service.takeNow(key) }
                         .controlSize(.small)
-                    Text("Ends its turn without waiting")
+                    Text(status.agentHolders.count > 1 ? "Ends every turn without waiting" : "Ends its turn without waiting")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

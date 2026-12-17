@@ -11,12 +11,16 @@ public struct AgentIdentity: Codable, Sendable, Equatable {
     public var folder: String?
     /// The agent's process: the parent of the MCP helper.
     public var processID: Int32?
+    /// The session key, from `SessionKey`. Connections with one key are one session. Nil, as
+    /// from a helper older than keys, makes the connection a session of its own.
+    public var session: String?
 
-    public init(name: String, client: String? = nil, folder: String? = nil, processID: Int32? = nil) {
+    public init(name: String, client: String? = nil, folder: String? = nil, processID: Int32? = nil, session: String? = nil) {
         self.name = name
         self.client = client
         self.folder = folder
         self.processID = processID
+        self.session = session
     }
 
     /// The name for a session that has not said who it is yet.
