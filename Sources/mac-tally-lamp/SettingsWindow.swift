@@ -98,6 +98,7 @@ struct GeneralSettingsView: View {
     var showsUpdatesForPreview = false
     @State private var updatesAutomatically = false
     @AppStorage(LampPreference.openAtLoginKey) private var openAtLogin = false
+    @AppStorage(LampPreference.menuBarShowsKey) private var menuBarShows: MenuBarShows = .resource
     @State private var loginProblem: String?
 
     var body: some View {
@@ -113,6 +114,15 @@ struct GeneralSettingsView: View {
                 }
                 // Only the person flipping the switch registers or removes the login item.
                 .onChange(of: openAtLogin) { _, on in applyOpenAtLogin(on) }
+            }
+            Section {
+                Picker(selection: $menuBarShows) {
+                    ForEach(MenuBarShows.allCases) { Text($0.title).tag($0) }
+                } label: {
+                    Text("Menu bar shows")
+                    Text("A badge for each resource an agent holds, in the resource's colour.")
+                }
+                .pickerStyle(.radioGroup)
             }
             Section {
                 Toggle(isOn: Binding(

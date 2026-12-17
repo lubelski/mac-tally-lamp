@@ -34,15 +34,45 @@ public struct Resource: Codable, Sendable, Equatable, Hashable, Identifiable {
     public var shows: ResourceLook
     /// How long an agent keeps it while others wait, in minutes. Nil is no limit.
     public var holdLimitMinutes: Int?
+    /// The system symbol (SF Symbols) its badge in the menu bar holds, such as `display`.
+    public var symbol: String
 
     public var id: String { key }
 
-    public init(key: String, name: String, covers: String, shows: ResourceLook, holdLimitMinutes: Int?) {
+    public init(
+        key: String, name: String, covers: String, shows: ResourceLook, holdLimitMinutes: Int?,
+        symbol: String = Resource.fallbackSymbol
+    ) {
         self.key = key
         self.name = name
         self.covers = covers
         self.shows = shows
         self.holdLimitMinutes = holdLimitMinutes
+        self.symbol = symbol
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case key, name, covers, shows, holdLimitMinutes, symbol
+    }
+
+    /// A list saved before resources had a symbol gets one: a shipped default its own, by short
+    /// name, and any other resource the fallback.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        key = try container.decode(String.self, forKey: .key)
+        name = try container.decode(String.self, forKey: .name)
+        covers = try container.decode(String.self, forKey: .covers)
+        shows = try container.decode(ResourceLook.self, forKey: .shows)
+        holdLimitMinutes = try container.decodeIfPresent(Int.self, forKey: .holdLimitMinutes)
+        symbol = try container.decodeIfPresent(String.self, forKey: .symbol) ?? Self.defaultSymbol(forKey: key)
+    }
+
+    /// The symbol a resource gets when none was chosen: a plain filled circle.
+    public static let fallbackSymbol = "circle.fill"
+
+    /// The symbol of the shipped default with this short name, or the fallback.
+    public static func defaultSymbol(forKey key: String) -> String {
+        defaults.first { $0.key == key }?.symbol ?? fallbackSymbol
     }
 
     /// How long an agent keeps it while others wait. Nil is no limit.
@@ -57,23 +87,23 @@ public struct Resource: Codable, Sendable, Equatable, Hashable, Identifiable {
         Resource(
             key: screenKey, name: "Screen",
             covers: "The screen, keyboard, and mouse: clicking, typing, opening or bringing forward apps and windows, and driving the interface with tools such as computer use or Peekaboo. Reading files, running commands that open nothing, and capturing the whole screen do not need it.",
-            shows: .red, holdLimitMinutes: 10),
+            shows: .red, holdLimitMinutes: 10, symbol: "display"),
         Resource(
             key: "sound", name: "Sound",
             covers: "The speakers and the microphone: playing speech, alerts, or music aloud, and recording.",
-            shows: .red, holdLimitMinutes: 10),
+            shows: .red, holdLimitMinutes: 10, symbol: "speaker.wave.2.fill"),
         Resource(
             key: "browser", name: "Browser",
             covers: "The shared browser window agents drive, such as Chrome through its extension: opening tabs, clicking, and typing in it.",
-            shows: .orange, holdLimitMinutes: 10),
+            shows: .orange, holdLimitMinutes: 10, symbol: "globe"),
         Resource(
             key: "pixel-phone", name: "Pixel phone",
             covers: "The Android phone plugged in for testing: installing, launching, and driving apps on it.",
-            shows: .white, holdLimitMinutes: nil),
+            shows: .white, holdLimitMinutes: nil, symbol: "smartphone"),
         Resource(
             key: "e-reader", name: "E-reader",
             covers: "The e-reader plugged in for testing: copying files to it, flashing it, and driving it.",
-            shows: .white, holdLimitMinutes: nil),
+            shows: .white, holdLimitMinutes: nil, symbol: "book.closed"),
     ]
 
     /// The defaults that are not in `list`, by short name, for adding one back.

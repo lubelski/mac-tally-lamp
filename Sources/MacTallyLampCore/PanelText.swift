@@ -80,23 +80,26 @@ extension Resource {
     }
 }
 
-/// What the menu bar item shows: one dot, the same size in every state.
+/// What the menu bar item shows: a badge for each resource an agent holds, a small hollow ring
+/// when none is held, or the mark for a failed socket.
 public enum MenuBarMark: Equatable, Sendable {
     /// No agent holds anything: a small hollow ring. What the person holds does not count.
     case nothingHeld
-    /// An agent holds something: a dot in the loudest colour among what agents hold.
-    case held(ResourceLook)
+    /// Agents hold something: one badge per resource an agent holds, in list order.
+    case held([MenuBarBadge])
     /// Agents cannot reach the app, because its socket failed.
     case unreachable
 
     public init(_ claims: ResourceClaims, socketFailed: Bool) {
         if socketFailed {
             self = .unreachable
-        } else if let look = claims.loudestAgentHold {
-            self = .held(look)
-        } else {
-            self = .nothingHeld
+            return
         }
+        let badges = claims.resources.compactMap { resource -> MenuBarBadge? in
+            guard let holder = claims.status(of: resource.key, for: nil)?.holder, !holder.isOperator else { return nil }
+            return MenuBarBadge(key: resource.key, symbol: resource.symbol, look: resource.shows, holder: holder.name)
+        }
+        self = badges.isEmpty ? .nothingHeld : .held(badges)
     }
 
     /// What VoiceOver and the tooltip say: "Tally Lamp: agents hold Screen, Browser".
@@ -105,5 +108,41 @@ public enum MenuBarMark: Equatable, Sendable {
         let held = claims.resources.filter { claims.turn($0.key).holdingSession != nil }.map(\.name)
         if held.isEmpty { return "Tally Lamp: no agent holds anything" }
         return "Tally Lamp: agents hold \(held.joined(separator: ", "))"
+    }
+}
+
+/// One badge in the menu bar: a resource an agent holds, in the resource's colour, with its
+/// symbol and, when the menu bar shows who holds it, the holding session's name.
+public struct MenuBarBadge: Equatable, Sendable, Identifiable {
+    public var key: String
+    public var symbol: String
+    public var look: ResourceLook
+    /// The holding session's name, as the panel shows it.
+    public var holder: String
+
+    public var id: String { key }
+
+    public init(key: String, symbol: String, look: ResourceLook, holder: String) {
+        self.key = key
+        self.symbol = symbol
+        self.look = look
+        self.holder = holder
+    }
+}
+
+/// What each badge in the menu bar shows, chosen in Settings, General.
+public enum MenuBarShows: String, CaseIterable, Sendable, Identifiable {
+    /// The resource's symbol alone. The smallest. The panel says who holds it.
+    case resource
+    /// The resource's symbol and the name of the session that holds it.
+    case resourceAndHolder
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .resource: "The resource"
+        case .resourceAndHolder: "The resource and who holds it"
+        }
     }
 }

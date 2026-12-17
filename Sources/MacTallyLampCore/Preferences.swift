@@ -29,6 +29,9 @@ public enum Experiment: CaseIterable, Sendable, Identifiable {
 public enum LampPreference {
     /// Whether the app opens at login. Only the switch in Settings changes it.
     public static let openAtLoginKey = "OpenAtLogin"
+    /// What each badge in the menu bar shows, a `MenuBarShows` raw value. The resource alone
+    /// until the person chooses otherwise.
+    public static let menuBarShowsKey = "MenuBarShows"
 }
 
 /// The list of resources, kept with the app's other preferences as JSON.
