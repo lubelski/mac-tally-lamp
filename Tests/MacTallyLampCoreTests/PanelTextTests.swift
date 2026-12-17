@@ -98,16 +98,43 @@ import Testing
 @Suite struct MenuBarMarkTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    @Test func theDotFollowsTheLoudestAgentHold() {
+    @Test func aBadgePerAgentHoldInListOrder() {
         var claims = ResourceClaims()
-        let web = claims.connect(AgentIdentity(name: "acme-web"))
+        let web = claims.connect(AgentIdentity(name: "acme-web (wt-02)"))
+        let pxos = claims.connect(AgentIdentity(name: "PxOS"))
         #expect(MenuBarMark(claims, socketFailed: false) == .nothingHeld)
         #expect(MenuBarMark.description(claims, socketFailed: false) == "Tally Lamp: no agent holds anything")
-        claims.request(web, resource: "pixel-phone", purpose: "a", wait: true, now: now)
-        #expect(MenuBarMark(claims, socketFailed: false) == .held(.white))
+        claims.request(pxos, resource: "pixel-phone", purpose: "a", wait: true, now: now)
+        claims.request(web, resource: "browser", purpose: "a", wait: true, now: now)
+        #expect(MenuBarMark(claims, socketFailed: false) == .held([
+            MenuBarBadge(key: "browser", symbol: "globe", look: .orange, holder: "acme-web (wt-02)"),
+            MenuBarBadge(key: "pixel-phone", symbol: "smartphone", look: .white, holder: "PxOS"),
+        ]))
+        #expect(MenuBarMark.description(claims, socketFailed: false) == "Tally Lamp: agents hold Browser, Pixel phone")
+    }
+
+    @Test func aRenamedSessionsBadgeCarriesItsNewName() {
+        var claims = ResourceClaims()
+        let web = claims.connect(AgentIdentity(name: "acme-web"))
         claims.request(web, resource: screen, purpose: "a", wait: true, now: now)
-        #expect(MenuBarMark(claims, socketFailed: false) == .held(.red))
-        #expect(MenuBarMark.description(claims, socketFailed: false) == "Tally Lamp: agents hold Screen, Pixel phone")
+        claims.identify(web, as: AgentIdentity(name: "PxOS"))
+        guard case .held(let badges) = MenuBarMark(claims, socketFailed: false) else {
+            Issue.record("expected a badge")
+            return
+        }
+        #expect(badges.map(\.holder) == ["PxOS"])
+    }
+
+    @Test func whatThePersonHoldsMakesNoBadge() {
+        var claims = ResourceClaims()
+        let web = claims.connect(AgentIdentity(name: "acme-web"))
+        claims.setDoNotDisturb(true, for: screen, now: now)
+        claims.request(web, resource: "sound", purpose: "a", wait: true, now: now)
+        guard case .held(let badges) = MenuBarMark(claims, socketFailed: false) else {
+            Issue.record("expected a badge")
+            return
+        }
+        #expect(badges.map(\.key) == ["sound"])
     }
 
     @Test func whatThePersonHoldsDoesNotColourIt() {

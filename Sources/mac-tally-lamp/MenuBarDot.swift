@@ -2,31 +2,47 @@ import AppKit
 import MacTallyLampCore
 import SwiftUI
 
-/// The menu bar item: one drawn dot, on a canvas of one size in every state, so the item never
-/// changes width.
+/// The menu bar item: a row of badges, one per resource an agent holds, or one small mark when
+/// none is held or the socket failed.
 ///
-/// The hollow ring, the white dot, and the unreachable mark are template images: white is the
-/// menu bar's own ink, so the system draws them white on a dark bar and dark on a light one.
-/// The red and orange dots are not templates, since a template would lose their colour.
+/// The hollow ring and the unreachable mark are template images: the system draws them white on
+/// a dark bar and dark on a light one. Badges are not templates, since a template would lose
+/// their colour. A white badge has a dark edge, symbol, and name, so it reads on either bar.
+///
+/// Every badge has a slot of one width for its symbol, so in "the resource" every badge is the
+/// same width, and a badge coming or going moves only the badges on its left: the status item
+/// grows and shrinks from its left edge.
 enum MenuBarDot {
-    /// The canvas: the menu bar's 18 points high, and narrow, with room for the dot alone.
+    /// The canvas for the ring and the unreachable mark: the menu bar's 18 points high, and
+    /// narrow, with room for the mark alone.
     static let size = CGSize(width: 14, height: 18)
     static let diameter: CGFloat = 8
     /// The hollow ring's line.
     static let ringWidth: CGFloat = 1.5
 
-    static func image(_ mark: MenuBarMark) -> NSImage {
+    /// A badge's height, corner radius, inner padding, and the gap between two badges.
+    static let badgeHeight: CGFloat = 16
+    static let badgeRadius: CGFloat = 4
+    static let badgePadding: CGFloat = 3
+    static let badgeGap: CGFloat = 3
+    /// The slot a symbol sits in, the same for every symbol.
+    static let symbolSlot = CGSize(width: 14, height: 12)
+    static let symbolPointSize: CGFloat = 10
+    /// The space between the symbol and the holder's name, and the widest a name draws before
+    /// it is cut short.
+    static let nameGap: CGFloat = 3
+    static let nameMaxWidth: CGFloat = 120
+    static var nameFont: NSFont { .systemFont(ofSize: 11, weight: .semibold) }
+
+    static func image(_ mark: MenuBarMark, shows: MenuBarShows = .resource) -> NSImage {
+        if case .held(let badges) = mark {
+            return badgesImage(badges, shows: shows)
+        }
         let image = NSImage(size: size, flipped: false) { bounds in
             let dot = CGRect(
                 x: (bounds.width - diameter) / 2, y: (bounds.height - diameter) / 2, width: diameter, height: diameter)
-            switch mark {
-            case .nothingHeld:
-                ring(in: dot)
-            case .held(let look):
-                (look == .white ? NSColor.black : color(look)).setFill()
-                NSBezierPath(ovalIn: dot).fill()
-            case .unreachable:
-                ring(in: dot)
+            ring(in: dot)
+            if case .unreachable = mark {
                 // A stroke across the ring, corner to corner, as a slashed symbol has.
                 let slash = NSBezierPath()
                 slash.move(to: CGPoint(x: dot.minX - 1.5, y: dot.minY - 1.5))
@@ -37,8 +53,81 @@ enum MenuBarDot {
             }
             return true
         }
-        image.isTemplate = !mark.isColoured
+        image.isTemplate = true
         return image
+    }
+
+    /// The width a badge takes, given what it shows.
+    static func badgeWidth(_ badge: MenuBarBadge, shows: MenuBarShows) -> CGFloat {
+        var width = badgePadding * 2 + symbolSlot.width
+        if shows == .resourceAndHolder {
+            width += nameGap + nameWidth(badge.holder) + 1
+        }
+        return ceil(width)
+    }
+
+    private static func nameWidth(_ name: String) -> CGFloat {
+        min(nameMaxWidth, ceil(NSAttributedString(string: name, attributes: [.font: nameFont]).size().width))
+    }
+
+    private static func badgesImage(_ badges: [MenuBarBadge], shows: MenuBarShows) -> NSImage {
+        let widths = badges.map { badgeWidth($0, shows: shows) }
+        let total = widths.reduce(0, +) + badgeGap * CGFloat(max(0, badges.count - 1))
+        let image = NSImage(size: CGSize(width: total, height: size.height), flipped: false) { bounds in
+            var x: CGFloat = 0
+            for (badge, width) in zip(badges, widths) {
+                draw(badge, in: CGRect(x: x, y: (bounds.height - badgeHeight) / 2, width: width, height: badgeHeight), shows: shows)
+                x += width + badgeGap
+            }
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+
+    private static func draw(_ badge: MenuBarBadge, in rect: CGRect, shows: MenuBarShows) {
+        let shape = NSBezierPath(roundedRect: rect, xRadius: badgeRadius, yRadius: badgeRadius)
+        let ink: NSColor
+        if badge.look == .white {
+            NSColor.white.setFill()
+            shape.fill()
+            let edge = NSBezierPath(
+                roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: badgeRadius - 0.5, yRadius: badgeRadius - 0.5)
+            NSColor(white: 0, alpha: 0.45).setStroke()
+            edge.lineWidth = 1
+            edge.stroke()
+            ink = NSColor(white: 0.1, alpha: 1)
+        } else {
+            color(badge.look).setFill()
+            shape.fill()
+            ink = .white
+        }
+
+        let slot = CGRect(
+            x: rect.minX + badgePadding, y: rect.midY - symbolSlot.height / 2,
+            width: symbolSlot.width, height: symbolSlot.height)
+        let configuration = NSImage.SymbolConfiguration(pointSize: symbolPointSize, weight: .semibold)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [ink]))
+        let symbol = (NSImage(systemSymbolName: badge.symbol, accessibilityDescription: nil)
+            ?? NSImage(systemSymbolName: Resource.fallbackSymbol, accessibilityDescription: nil))?
+            .withSymbolConfiguration(configuration)
+        if let symbol {
+            // Fit the symbol inside its slot, keeping its shape, centred.
+            let scale = min(1, slot.width / symbol.size.width, slot.height / symbol.size.height)
+            let drawn = CGSize(width: symbol.size.width * scale, height: symbol.size.height * scale)
+            symbol.draw(in: CGRect(
+                x: slot.midX - drawn.width / 2, y: slot.midY - drawn.height / 2, width: drawn.width, height: drawn.height))
+        }
+
+        guard shows == .resourceAndHolder else { return }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let name = NSAttributedString(
+            string: badge.holder, attributes: [.font: nameFont, .foregroundColor: ink, .paragraphStyle: paragraph])
+        let height = ceil(name.size().height)
+        name.draw(with: CGRect(
+            x: slot.maxX + nameGap, y: rect.midY - height / 2 - 0.5, width: nameWidth(badge.holder) + 1, height: height),
+            options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     }
 
     /// The colour a resource shows as, in the menu bar and the panel. White is drawn in the
@@ -77,23 +166,16 @@ enum MenuBarDot {
     }
 }
 
-extension MenuBarMark {
-    /// Red and orange keep their colour. The rest draw in the menu bar's ink.
-    var isColoured: Bool {
-        if case .held(let look) = self { return look != .white }
-        return false
-    }
-}
-
 /// The menu bar item's label, kept up to date by the service.
 struct MenuBarLabel: View {
     let service: LampService
+    @AppStorage(LampPreference.menuBarShowsKey) private var shows: MenuBarShows = .resource
 
     var body: some View {
         let failed = if case .failed = service.serving { true } else { false }
         let mark = MenuBarMark(service.claims, socketFailed: failed)
         let description = MenuBarMark.description(service.claims, socketFailed: failed)
-        Image(nsImage: MenuBarDot.image(mark))
+        Image(nsImage: MenuBarDot.image(mark, shows: shows))
             .accessibilityLabel(description)
             .help(description)
     }

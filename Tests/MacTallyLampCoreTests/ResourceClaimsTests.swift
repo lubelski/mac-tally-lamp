@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import MacTallyLampCore
@@ -459,6 +460,40 @@ let phone = "pixel-phone"
         edited[0].holdLimitMinutes = nil
         ResourceStore.save(edited, to: defaults)
         #expect(ResourceStore.load(defaults) == edited)
+    }
+
+    @Test func aListSavedBeforeSymbolsGetsThem() throws {
+        // A list as an earlier version wrote it, with no symbol on any resource.
+        let old = Data("""
+            [{"key":"screen","name":"Screen","covers":"a","shows":"red","holdLimitMinutes":10},
+             {"key":"pixel-phone","name":"Pixel phone","covers":"b","shows":"white"},
+             {"key":"studio-speakers","name":"Studio speakers","covers":"c","shows":"orange","holdLimitMinutes":5}]
+            """.utf8)
+        let list = try JSONDecoder().decode([Resource].self, from: old)
+        #expect(list.map(\.symbol) == ["display", "smartphone", Resource.fallbackSymbol])
+        #expect(list[1].holdLimitMinutes == nil)
+    }
+
+    @Test func aSymbolIsSavedAndReadBack() throws {
+        var resource = Resource(key: "studio-speakers", name: "Studio speakers", covers: "", shows: .red, holdLimitMinutes: 10)
+        #expect(resource.symbol == Resource.fallbackSymbol)
+        resource.symbol = "hifispeaker.fill"
+        let read = try JSONDecoder().decode(Resource.self, from: JSONEncoder().encode(resource))
+        #expect(read == resource)
+    }
+
+    @Test func eachDefaultHasItsOwnSymbol() {
+        let symbols = Resource.defaults.map(\.symbol)
+        #expect(Set(symbols).count == symbols.count)
+        #expect(!symbols.contains(Resource.fallbackSymbol))
+        #expect(Resource.defaultSymbol(forKey: "browser") == "globe")
+        #expect(Resource.defaultSymbol(forKey: "not-a-default") == Resource.fallbackSymbol)
+    }
+
+    @Test func everySymbolShippedExists() {
+        for symbol in Resource.defaults.map(\.symbol) + [Resource.fallbackSymbol] {
+            #expect(NSImage(systemSymbolName: symbol, accessibilityDescription: nil) != nil, "\(symbol)")
+        }
     }
 
     @Test func theLoudestLookSortsFirst() {

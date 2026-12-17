@@ -46,11 +46,11 @@ enum PreviewRenderer {
         let looks: [(String, NSAppearance.Name)] = [("light", .aqua), ("dark", .darkAqua)]
         let now = Sample.at(14)
 
-        // The menu bar item in each state, on a light and a dark menu bar.
+        // The menu bar item in each state, for each choice of what it shows, on a light and a
+        // dark menu bar.
         for (look, appearance) in looks {
-            save("menu-bar-dot-\(look)", window(
-                MenuBarDotStrip(), size: MenuBarDotStrip.size, now: now, defaults: defaults, appearance: appearance,
-                background: false))
+            save("menu-bar-\(look)", fitted(
+                MenuBarStrip(), width: MenuBarStrip.width, now: now, defaults: defaults, appearance: appearance))
         }
 
         // The panel the item opens, in each state.
@@ -142,43 +142,71 @@ enum PreviewRenderer {
     }
 }
 
-/// The menu bar item in each state, at its real size on a stand-in menu bar, with a larger copy
-/// under each, as the design drawings show them.
-private struct MenuBarDotStrip: View {
-    static let marks: [(String, MenuBarMark)] = [
-        ("Nothing held", .nothingHeld), ("Held, quiet", .held(.white)), ("Held, notable", .held(.orange)),
-        ("Held, loud", .held(.red)), ("Cannot reach", .unreachable),
-    ]
-    static let size = CGSize(width: 5 * 110 + 20, height: 150)
+/// The menu bar item in each state, for each choice of what it shows, at its real size on a
+/// stand-in menu bar, with a copy at twice the size under each.
+private struct MenuBarStrip: View {
+    static let width: CGFloat = 1240
+
+    /// Sound held by docs-site, the browser by acme-web, and the phone by PxOS, as in the design.
+    static let marks: [(String, MenuBarMark)] = {
+        func badge(_ key: String, _ holder: String) -> MenuBarBadge {
+            let resource = Resource.defaults.first { $0.key == key }!
+            return MenuBarBadge(key: key, symbol: resource.symbol, look: resource.shows, holder: holder)
+        }
+        return [
+            ("Nothing held", .nothingHeld),
+            ("One held", .held([badge("sound", "docs-site")])),
+            ("Three held", .held([
+                badge("sound", "docs-site"), badge("browser", "acme-web (wt-02)"), badge("pixel-phone", "PxOS"),
+            ])),
+            ("Cannot reach", .unreachable),
+        ]
+    }()
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 10) {
-            ForEach(Self.marks, id: \.0) { name, mark in
-                VStack(spacing: 8) {
-                    // Real size, on a menu bar strip.
-                    HStack(spacing: 10) {
-                        Spacer()
-                        Image(nsImage: MenuBarDot.image(mark))
-                        Text("2:14 PM").font(.system(size: 13))
-                        Spacer()
-                    }
-                    .frame(height: 24)
-                    .background(bar)
-                    // Four times as large.
-                    Image(nsImage: MenuBarDot.image(mark))
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: MenuBarDot.size.width * 4, height: MenuBarDot.size.height * 4)
-                        .frame(maxWidth: .infinity)
-                        .background(bar)
-                    Text(name).font(.caption).foregroundStyle(.secondary)
+        Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 14) {
+            GridRow {
+                Text("")
+                ForEach(MenuBarShows.allCases) { shows in
+                    Text("Menu bar shows: \(shows.title.lowercased())").font(.headline)
                 }
-                .frame(width: 110)
+            }
+            ForEach(Self.marks, id: \.0) { name, mark in
+                GridRow(alignment: .top) {
+                    Text(name).font(.caption).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
+                    ForEach(MenuBarShows.allCases) { shows in
+                        cell(MenuBarDot.image(mark, shows: shows))
+                    }
+                }
             }
         }
-        .padding(10)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(scheme == .dark ? Color(white: 0.1) : Color(white: 0.96))
+    }
+
+    private func cell(_ image: NSImage) -> some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            // Real size, on a menu bar strip, with stand-in items to its right.
+            HStack(spacing: 10) {
+                Image(nsImage: image)
+                Image(systemName: "wifi").font(.system(size: 13))
+                Text("Tue 4:12 PM").font(.system(size: 13))
+            }
+            .padding(.horizontal, 10)
+            .frame(width: 540, height: 24, alignment: .trailing)
+            .background(bar)
+            // Twice as large.
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: image.size.width * 2, height: image.size.height * 2)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(width: 540, alignment: .trailing)
+                .background(bar)
+        }
     }
 
     private var bar: Color { scheme == .dark ? Color(white: 0.16) : Color(white: 0.88) }

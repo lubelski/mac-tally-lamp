@@ -59,7 +59,18 @@ This is how the person at the Mac takes part. It replaced claiming and taking th
 
 ## What the person sees
 
-**The menu bar item is one dot.** It takes the colour of the loudest resource an agent holds: red, then orange, then white. With no agent holding anything it is a small hollow ring. What the person holds does not colour it. The item never changes width. Chosen in building: a ring with a stroke through it means the socket failed, as the slashed bulb did before. The ring, the white dot, and that mark are template images, so they draw in the menu bar's own ink, white on a dark bar and dark on a light one. Red and orange are not, so they keep their colour.
+**The menu bar item is a badge per resource an agent holds** (2026-12-16, replacing the one dot). In the order of the Resources list, each badge is a small rounded shape filled with the resource's colour, holding the resource's symbol in white. A white badge has a dark edge, symbol, and name, so it reads on a light and a dark menu bar. With no agent holding anything it is the small hollow ring, as before, and what the person holds through Do Not Disturb makes no badge. A ring with a stroke through it still means the socket failed, and it shows alone. There is no one-dot mode and no fallback when the menu bar runs short of room: the owner's words, "if 3 things have claim, we can still keep it pretty small with 3 icons". The ring and the failed-socket mark are template images, drawn in the menu bar's own ink. Badges are not, so they keep their colour.
+
+**Each resource has a symbol,** an SF Symbols name, for its badge. The shipped defaults: Screen `display`, Sound `speaker.wave.2.fill`, Browser `globe`, Pixel phone `smartphone`, E-reader `book.closed`. A list saved before symbols gets those by short name, and any other resource, or a new one, gets the fallback, `circle.fill`. Choosing a symbol in Settings comes with the rebuilt edit sheet.
+
+**Settings, General, "Menu bar shows":** the resource (its symbol alone, the default), or the resource and who holds it (its symbol and the holding session's name, the name the panel shows, which an agent sets with `request_resource`'s `name`). Stored with the app's preferences as `MenuBarShows`. Text badges, Proposed C in the design, are not built.
+
+Chosen in building:
+- Every symbol sits in a slot of one width, 14 points, so with "the resource" every badge is 20 points wide whatever its symbol. Badges are 16 points high with a 4-point corner radius, 3 points apart.
+- The item grows from its left edge, as status items do, so a badge coming or going moves only the badges to its left, and the items to the item's left. Nothing to its right moves.
+- A holder's name is drawn in 11-point semibold and cut short with an ellipsis past 120 points.
+- Pixel phone's symbol is `smartphone`, not `iphone`, since the phone is an Android phone.
+- The badges are drawn as one image, which the menu bar label shows as it is, rather than as SwiftUI views in the label.
 
 **The menu is a panel, built from the system's own controls,** because a standard menu cannot hold a switch on each line. It is SwiftUI's window-style menu bar extra. One line per resource: its dot, filled in its colour while an agent holds it and hollow otherwise, its name, a line saying who has it, for how long, and how many wait, and its switch. The switches sit under one "Do Not Disturb" heading. Below them: Settings and Quit, drawn as menu items. Chosen in building:
 - The status line reads "Free", "acme-web (wt-02) · 4 min · docs-site is waiting" (or "· 2 waiting"), "Do Not Disturb since 2:02 PM", or "Asked acme-web (wt-02) to finish · 20 s ago". It stays on one line and is cut short before the switch.
@@ -71,7 +82,7 @@ This is how the person at the Mac takes part. It replaced claiming and taking th
 **The floating lamp card is gone,** with its panel, its renders, and its picture in the README. The panel says who has the screen.
 
 **Settings** keeps its sidebar and the standard title bar, with the app's name centred across the full width. Its sections: General, Resources, Agents, Experiments, Debugging.
-- **General:** open at login, Do Not Disturb for every resource with its one line, updates.
+- **General:** open at login, what the menu bar shows, Do Not Disturb for every resource with its one line, updates.
 - **Resources:** the list as a table with Name, Shows as, and An agent keeps it, each editable in place. Under it, add (New Resource…, and Add back a default, listing the five with those already present turned off), remove, and Edit…, which opens a sheet with every field: Name, the short name agents pass, the line that tells agents what holding it covers, Shows as, and An agent keeps it. Chosen in building:
   - It is SwiftUI's table, since it is the platform's editable list, with text fields and pop-up buttons in the cells. Double-clicking a row opens the sheet too.
   - Hold limits on offer are 5, 10, 15, 30, and 60 minutes, and no limit. A value set some other way stays on offer.
