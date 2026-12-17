@@ -8,8 +8,10 @@ import MacTallyLampCore
 /// own task, so an agent waiting for one resource does not hold up its other calls, including a
 /// wait for another resource, and a cancelled call stops waiting and leaves that line.
 ///
-/// The session is one connection to the app, with one name, however many resources it holds or
-/// waits for. A `name` given to `request_resource` renames the session for all of them.
+/// The server is one connection to the app. It joins the agent's session by its session key, so
+/// the commands the agent runs with `mac-tally-lamp-ctl` are the same session. The session has
+/// one name, however many resources it holds or waits for. A `name` given to `request_resource`
+/// renames the session for all of them.
 public actor MCPServer {
     public typealias Output = @Sendable (String) -> Void
 
