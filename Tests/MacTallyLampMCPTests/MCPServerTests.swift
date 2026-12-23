@@ -138,7 +138,15 @@ final class Lines: @unchecked Sendable {
             Issue.record("no tools")
             return
         }
-        #expect(tools.compactMap { $0["name"]?.string } == ["list_resources", "request_resource", "release_resource", "resource_status"])
+        #expect(tools.compactMap { $0["name"]?.string } == [
+            "list_resources", "request_resource", "release_resource", "resource_status",
+            "add_resource", "edit_resource", "remove_resource",
+        ])
+        #expect(tools[4]["inputSchema"]?["required"] == ["resource", "name", "covers"])
+        #expect(tools[5]["inputSchema"]?["required"] == ["resource"])
+        #expect(tools[5]["inputSchema"]?["properties"]?["new_short_name"] != nil)
+        #expect(tools[4]["inputSchema"]?["properties"]?["new_short_name"] == nil)
+        #expect(tools[6]["annotations"]?["destructiveHint"] == true)
         let request = tools[1]
         #expect(request["inputSchema"]?["required"] == ["resource", "purpose"])
         #expect(tools[2]["inputSchema"]?["required"] == ["resource"])
@@ -159,7 +167,7 @@ final class Lines: @unchecked Sendable {
         let result = try await call(server, id: 1, tool: "list_resources")
         #expect(!result.isError)
         let lines = result.text.split(separator: "\n").map(String.init)
-        #expect(lines.first == "The resources on this Mac, by the short name to pass:")
+        #expect(lines.first == "The resources on this Mac now, by the short name to pass. The person at the Mac and agents can change the list, so this can differ from the one in your instructions:")
         #expect(lines[1].hasPrefix("- `screen` (Screen): The screen, keyboard, and mouse"))
         #expect(lines[1].hasSuffix("While others wait, an agent keeps it for 10 min after it last asked. Now: Free."))
         #expect(lines[3].hasSuffix("Now: docs-site holds it."))
@@ -187,7 +195,7 @@ final class Lines: @unchecked Sendable {
         let (server, _) = server()
         let result = try await call(server, id: 1, tool: "request_resource", ["resource": "printer", "purpose": "print"])
         #expect(result.isError)
-        #expect(result.text == "There is no resource named \u{201C}printer\u{201D}. The resources are `screen`, `sound`, `browser`, `pixel-phone`, `e-reader`. Call list_resources to see what each covers.")
+        #expect(result.text == "There is no resource named \u{201C}printer\u{201D}. The list may have changed since you connected. The resources now are `screen`, `sound`, `browser`, `pixel-phone`, `e-reader`. Call list_resources for a fresh copy with what each covers.")
         let status = try await call(server, id: 2, tool: "resource_status", ["resource": "printer"])
         #expect(status.isError)
         let release = try await call(server, id: 3, tool: "release_resource", ["resource": "printer"])
@@ -379,7 +387,7 @@ final class Lines: @unchecked Sendable {
 
     @Test func anEmptyListSaysToAsk() {
         #expect(ResourceWords.list([], now: now).contains("Ask them before you use the screen"))
-        #expect(ResourceWords.unknownResource("screen", list: []).hasPrefix("There is no resource named \u{201C}screen\u{201D}. The person at the Mac has listed no resources"))
+        #expect(ResourceWords.unknownResource("screen", list: []).hasPrefix("There is no resource named \u{201C}screen\u{201D}. The list may have changed since you connected. The person at the Mac has listed no resources"))
     }
 }
 

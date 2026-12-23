@@ -23,7 +23,10 @@ import Testing
             switch affordance.command {
             case .verb(let verb):
                 // Each verb parses on its own, as `hold` does with its resource and command.
-                let arguments = verb == "hold" ? [verb, "screen", "--", "true"] : [verb]
+                // and the `resource` verbs with a short name.
+                let words = verb.split(separator: " ").map(String.init)
+                let arguments = verb == "hold" ? [verb, "screen", "--", "true"]
+                    : words.first == "resource" ? words + ["mac-vm-1"] : words
                 #expect(throws: Never.self) { try ControlArguments.parse(arguments) }
                 #expect(ControlArguments.usage.contains("  \(verb) "), "usage lists \(verb)")
             case .partOf(let verb, let because):

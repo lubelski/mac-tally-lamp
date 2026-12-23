@@ -10,6 +10,7 @@ import MacTallyLampMCP
 //   mac-tally-lamp-ctl list
 //   mac-tally-lamp-ctl status [<resource>]
 //   mac-tally-lamp-ctl guidance
+//   mac-tally-lamp-ctl resource add|edit|remove <short-name> [<field> ...]
 //
 // The verbs match the MCP tools, from one table, `Affordances`. Every run joins its session by
 // key (see `SessionKey`), so a script an agent runs and the agent's MCP server are one session.
@@ -38,7 +39,7 @@ let app = AppLauncher.containingApp(of: executable)
 let sessionKey = SessionKey.resolve(
     explicit: invocation.session, environment: ProcessInfo.processInfo.environment, startingAt: getppid())
 let identity = AgentIdentity(
-    name: AgentIdentity.name(forFolder: folder), client: "mac-tally-lamp-ctl", folder: folder, processID: getppid(),
+    name: invocation.name ?? AgentIdentity.name(forFolder: folder), client: "mac-tally-lamp-ctl", folder: folder, processID: getppid(),
     session: sessionKey)
 
 /// Sends one message without starting the app, since it only reads.
@@ -50,6 +51,31 @@ func read(_ message: LampMessage) async -> LampReply {
         say(error.localizedDescription)
         exit(ControlExit.unavailable)
     }
+}
+
+/// Adds, changes, or removes a resource, without starting the app, and prints what happened.
+/// Returns the exit code.
+func changeList(_ message: LampMessage, asked: String) async -> Int32 {
+    let reply = await read(message)
+    if let unknown = reply.unknownResource {
+        say(ResourceWords.unknownResource(unknown, list: reply.statuses ?? []))
+        return ControlExit.usage
+    }
+    if let refusal = reply.refusal {
+        say(ResourceWords.refused(refusal, removing: message.kind == .removeResource, fields: .command))
+        return refusal.reason == .inUse ? ControlExit.notHeld : ControlExit.invalid
+    }
+    guard let changed = reply.changed else {
+        say(reply.id == 0 && reply.error != nil ? ResourceWords.appCannotChangeList : (reply.error ?? "Tally Lamp did not answer."))
+        return ControlExit.unavailable
+    }
+    let words = switch message.kind {
+    case .addResource: ResourceWords.added(changed)
+    case .editResource: ResourceWords.edited(changed, asked: asked)
+    default: ResourceWords.removed(changed)
+    }
+    print(words)
+    return 0
 }
 
 switch invocation.command {
@@ -80,6 +106,15 @@ case .status(let resource):
         print(ResourceWords.statuses(reply.statuses ?? [], now: Date()))
     }
     exit(0)
+
+case .addResource(let resource, let change):
+    exit(await changeList(.add(resource, change), asked: resource))
+
+case .editResource(let resource, let change):
+    exit(await changeList(.edit(resource, change), asked: resource))
+
+case .removeResource(let resource):
+    exit(await changeList(.remove(resource), asked: resource))
 
 case .hold(let options):
     // Starts the app in the background when it is not running, as the MCP helper does.

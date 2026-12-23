@@ -3,8 +3,9 @@ import MacTallyLampCore
 
 /// The MCP server an agent starts: JSON-RPC 2.0, one message per line, over stdin and stdout.
 ///
-/// It offers four tools, `list_resources`, `request_resource`, `release_resource`, and
-/// `resource_status`, and passes each to the running app over `lamp`. Each request runs as its
+/// It offers tools to take turns, `list_resources`, `request_resource`, `release_resource`, and
+/// `resource_status`, and to change the list, `add_resource`, `edit_resource`, and
+/// `remove_resource`, and passes each to the running app over `lamp`. Each request runs as its
 /// own task, so an agent waiting for one resource does not hold up its other calls, including a
 /// wait for another resource, and a cancelled call stops waiting and leaves that line.
 ///
@@ -181,7 +182,87 @@ public actor MCPServer {
             ],
             "annotations": ["readOnlyHint": true],
         ],
+        [
+            "name": .string(Affordances.add.toolName!),
+            "title": "Add a resource",
+            "description": "Add something on this Mac that parties should take turns with, such as a virtual machine slot or a device plugged in for testing, when it is not on the list yet. The person at the Mac sees it at once in the panel and Settings, with your session's name. Adding it does not give it to you: call request_resource before you use it.",
+            "inputSchema": [
+                "type": "object",
+                "properties": fieldProperties(adding: true),
+                "required": ["resource", "name", "covers"],
+            ],
+        ],
+        [
+            "name": .string(Affordances.edit.toolName!),
+            "title": "Edit a resource",
+            "description": "Change some fields of a resource on the list and keep the rest. Pass only what changes. Holds and lines stay as they are. You cannot change its short name while someone else holds it or waits for it. The person at the Mac sees the change at once, with your session's name.",
+            "inputSchema": [
+                "type": "object",
+                "properties": fieldProperties(adding: false),
+                "required": ["resource"],
+            ],
+        ],
+        [
+            "name": .string(Affordances.remove.toolName!),
+            "title": "Remove a resource",
+            "description": "Take a resource off the list, such as a virtual machine slot that is gone. Refused while someone else holds it or waits for it; the answer says who. If you hold it yourself, your hold ends with it.",
+            "inputSchema": [
+                "type": "object",
+                "properties": [
+                    "resource": ["type": "string", "description": "The resource's short name, such as \"mac-vm-2\"."],
+                ],
+                "required": ["resource"],
+            ],
+            "annotations": ["destructiveHint": true],
+        ],
     ]
+
+    /// The arguments of `add_resource` and `edit_resource`.
+    static func fieldProperties(adding: Bool) -> JSONValue {
+        var properties: [String: JSONValue] = [
+            "resource": [
+                "type": "string",
+                "description": .string(adding
+                    ? "The short name agents will pass: lower-case letters and digits, with single hyphens between words, up to \(ResourceLimits.shortNameLength) characters, such as \"mac-vm-1\"."
+                    : "The short name of the resource to change, such as \"mac-vm-1\"."),
+            ],
+            "name": [
+                "type": "string", "maxLength": .number(Double(ResourceLimits.nameLength)),
+                "description": "The name people see, such as \"Mac VM 1\".",
+            ],
+            "covers": [
+                "type": "string", "maxLength": .number(Double(ResourceLimits.coversLength)),
+                "description": "One line telling agents what holding it covers, such as \"The macOS virtual machine in slot 1: starting it, installing apps on it, and driving its screen.\"",
+            ],
+            "shows": [
+                "type": "string", "enum": .array(ResourceLook.allCases.map { .string($0.rawValue) }),
+                "description": .string("Its colour in the menu bar while an agent holds it: red for the loudest, then orange, then white.\(adding ? " White unless you say." : "")"),
+            ],
+            "hold_limit_minutes": [
+                "type": "integer", "minimum": 0, "maximum": .number(Double(ResourceLimits.holdLimitMinutes.upperBound)),
+                "description": .string("How long an agent keeps it while others wait, in minutes. 0 is no limit.\(adding ? " \(ResourceLimits.defaultHoldLimitMinutes) unless you say." : "")"),
+            ],
+            "symbol": [
+                "type": "string", "enum": .array(Resource.symbolChoices.map { .string($0) }),
+                "description": "The SF Symbols name its menu bar badge shows.",
+            ],
+            "shared": [
+                "type": "boolean",
+                "description": .string("True when several agents may hold it at once.\(adding ? " One at a time unless you say." : "")"),
+            ],
+            "advised_holders": [
+                "type": "integer", "minimum": 0, "maximum": .number(Double(ResourceLimits.advisedHolders.upperBound)),
+                "description": "For a shared resource, how many should hold it at once. Advice, not a limit. 0 is no number.",
+            ],
+        ]
+        if !adding {
+            properties["new_short_name"] = [
+                "type": "string",
+                "description": "A new short name. Refused while someone else holds it or waits for it.",
+            ]
+        }
+        return .object(properties)
+    }
 
     /// The result of `tools/call`, or nil when the call was cancelled.
     private func callTool(_ params: JSONValue) async -> JSONValue? {
@@ -202,10 +283,23 @@ public actor MCPServer {
                 if let resource, !resource.isEmpty {
                     let reply = try await lamp.send(.status(resource))
                     if let unknown = Self.unknown(reply) { return unknown }
-                    return Self.text(ResourceWords.prefix(reply.notices) + Self.words(reply) { ResourceWords.status($0, now: self.clock()) })
+                    return Self.text(ResourceWords.prefix(reply.notices) + Self.words(reply) {
+                        ResourceWords.renamedNote(asked: resource, $0.resource) + ResourceWords.status($0, now: self.clock())
+                    })
                 }
                 let reply = try await lamp.send(.status())
                 return Self.text(ResourceWords.prefix(reply.notices) + ResourceWords.statuses(reply.statuses ?? [], now: clock()))
+            case Affordances.add.toolName:
+                guard let resource, !resource.isEmpty else {
+                    return Self.text(ResourceWords.refused(ListRefusal(.invalidShortName, detail: ""), fields: .mcp), isError: true)
+                }
+                return try await changeList(.add(resource, Self.change(arguments)), asked: resource)
+            case Affordances.edit.toolName:
+                guard let resource, !resource.isEmpty else { return try await noResourceNamed() }
+                return try await changeList(.edit(resource, Self.change(arguments)), asked: resource)
+            case Affordances.remove.toolName:
+                guard let resource, !resource.isEmpty else { return try await noResourceNamed() }
+                return try await changeList(.remove(resource), asked: resource)
             default:
                 return Self.text("There is no tool named \(params["name"]?.string ?? "(none)").", isError: true)
             }
@@ -229,7 +323,7 @@ public actor MCPServer {
         guard var status = first.status else { return Self.text(first.error ?? "Tally Lamp did not answer.", isError: true) }
         // Ask by the short name from here on, in case the agent gave the name people see.
         let key = status.resource.key
-        var notices = ResourceWords.prefix(first.notices)
+        var notices = ResourceWords.prefix(first.notices) + ResourceWords.renamedNote(asked: name, status.resource)
         switch first.outcome {
         case .granted: return Self.text(notices + ResourceWords.granted(status, waited: nil, now: clock()))
         case .renewed: return Self.text(notices + ResourceWords.renewed(status, now: clock()))
@@ -285,7 +379,43 @@ public actor MCPServer {
         guard let was = before.status else { return Self.text(before.error ?? "Tally Lamp did not answer.", isError: true) }
         let after = try await lamp.send(.leave(was.resource.key))
         let notices = ResourceWords.prefix(before.notices) + ResourceWords.prefix(after.notices)
+            + ResourceWords.renamedNote(asked: name, was.resource)
         return Self.text(notices + ResourceWords.released(before: was, after: after.status ?? was, now: clock()))
+    }
+
+    /// Adds, changes, or removes a resource, and says what happened.
+    private func changeList(_ message: LampMessage, asked: String) async throws -> JSONValue {
+        let reply = try await lamp.send(message)
+        if let unknown = Self.unknown(reply) { return unknown }
+        let notices = ResourceWords.prefix(reply.notices)
+        if let refusal = reply.refusal {
+            return Self.text(
+                notices + ResourceWords.refused(refusal, removing: message.kind == .removeResource, fields: .mcp), isError: true)
+        }
+        guard let changed = reply.changed else {
+            if reply.error != nil, reply.id == 0 { return Self.text(ResourceWords.appCannotChangeList, isError: true) }
+            return Self.text(reply.error ?? "Tally Lamp did not answer.", isError: true)
+        }
+        let words = switch message.kind {
+        case .addResource: ResourceWords.added(changed)
+        case .editResource: ResourceWords.edited(changed, asked: asked)
+        default: ResourceWords.removed(changed)
+        }
+        return Self.text(notices + words)
+    }
+
+    /// The fields an agent gave to `add_resource` or `edit_resource`. A value of the wrong type
+    /// is left out, as if not given.
+    static func change(_ arguments: JSONValue) -> ResourceChange {
+        ResourceChange(
+            key: arguments["new_short_name"]?.string,
+            name: arguments["name"]?.string,
+            covers: arguments["covers"]?.string,
+            shows: arguments["shows"]?.string.flatMap { ResourceLook(rawValue: $0.lowercased()) },
+            holdLimitMinutes: arguments["hold_limit_minutes"]?.int,
+            symbol: arguments["symbol"]?.string,
+            shared: arguments["shared"]?.boolValue,
+            advisedHolders: arguments["advised_holders"]?.int)
     }
 
     private func noResourceNamed() async throws -> JSONValue {

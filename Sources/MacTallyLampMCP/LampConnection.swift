@@ -86,6 +86,9 @@ public actor LampConnection: LampConnecting {
         while true {
             let reply = try LampWire.decode(LampReply.self, from: connection.readLine())
             if reply.id == message.id { return reply }
+            // An app that could not read the message answers with id 0, as one from before a
+            // message kind was added does. It is the answer to this message, since each waits.
+            if reply.id == 0, reply.error != nil { return reply }
         }
     }
 

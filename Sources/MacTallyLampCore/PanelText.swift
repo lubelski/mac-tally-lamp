@@ -59,6 +59,16 @@ public enum PanelText {
         return parts.joined(separator: " · ")
     }
 
+    /// The line under a row in Settings, Resources, when an agent or a script made the last
+    /// change: "Added by acme-web (wt-02) at 2:04 PM", or "Changed by docs-site on Dec 22 at
+    /// 9:15 AM" for a day before today.
+    public static func lastChange(_ change: ResourceChangeRecord, now: Date, calendar: Calendar = .current) -> String {
+        let verb = change.wasAdded ? "Added" : "Changed"
+        let time = change.at.formatted(.dateTime.hour().minute())
+        guard !calendar.isDate(change.at, inSameDayAs: now) else { return "\(verb) by \(change.by) at \(time)" }
+        return "\(verb) by \(change.by) on \(change.at.formatted(.dateTime.month(.abbreviated).day())) at \(time)"
+    }
+
     /// "10 minutes", "1 minute", or "No limit", for how long an agent keeps a resource.
     public static func holdLimit(_ minutes: Int?) -> String {
         guard let minutes else { return "No limit" }
