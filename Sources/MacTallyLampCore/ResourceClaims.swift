@@ -76,7 +76,8 @@ public enum Notice: String, Codable, Sendable, Equatable {
     /// The person at the Mac turned on Do Not Disturb and asks the agent to finish. The agent
     /// still holds the resource.
     case askedToFinish
-    /// The person at the Mac took the resource off the list.
+    /// The resource was taken off the list, in Settings or from outside the app. An agent cannot
+    /// take off one that someone else holds or waits for.
     case resourceRemoved
 }
 
@@ -234,13 +235,20 @@ public struct ResourceClaims: Sendable, Equatable {
     /// people see in any case, or else a short name it had earlier while the app ran.
     public func resolve(_ name: String) -> Resource? {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return resolveCurrent(name) ?? formerKeys[name.lowercased()].flatMap(resource)
+    }
+
+    /// Whether `name` reaches a resource only as a short name it had earlier.
+    public func isFormerKey(_ name: String) -> Bool {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return resolveCurrent(name) == nil && formerKeys[name.lowercased()].flatMap(resource) != nil
+    }
+
+    private func resolveCurrent(_ name: String) -> Resource? {
         if let exact = resource(name) { return exact }
-        if let found = resources.first(where: {
+        return resources.first {
             $0.key.caseInsensitiveCompare(name) == .orderedSame || $0.name.caseInsensitiveCompare(name) == .orderedSame
-        }) {
-            return found
         }
-        return formerKeys[name.lowercased()].flatMap(resource)
     }
 
     public func turn(_ key: String) -> ResourceTurn {

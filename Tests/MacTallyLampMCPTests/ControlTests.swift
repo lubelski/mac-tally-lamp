@@ -218,6 +218,51 @@ final class Reported: @unchecked Sendable {
         #expect(service.claims.turn("sound").isIdle)
     }
 
+    @Test func aResourceAddedOverTheSocketIsOnTheListWithWhoAddedIt() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "mtl-\(UUID().uuidString.prefix(8))")
+        let socket = AppPaths.socket(in: folder)
+        let service = LampService()
+        var kept: [Resource]?
+        service.onListChange = { kept = $0 }
+        service.start(socket: socket)
+        defer {
+            service.stop()
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let lamp = LampConnection(
+            socketPath: socket.path, identity: AgentIdentity(name: "vm-setup", client: "mac-tally-lamp-ctl"), launchApp: nil)
+        let reply = try await lamp.send(.add("mac-vm-1", ResourceChange(name: "Mac VM 1", covers: "Slot 1.", holdLimitMinutes: 0)))
+        #expect(reply.changed?.key == "mac-vm-1")
+        #expect(reply.changed?.lastChange?.by == "vm-setup")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(service.claims.resource("mac-vm-1")?.holdLimitMinutes == nil)
+        #expect(kept?.last?.key == "mac-vm-1")
+    }
+
+    @Test func anOlderAppThatCannotReadAMessageAnswersInsteadOfHanging() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "mtl-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let socket = AppPaths.socket(in: folder)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // Answers as an app from before the list could change: hello is fine, a new kind is not.
+        final class Box: @unchecked Sendable { var server: LineSocketServer? }
+        let box = Box()
+        box.server = try LineSocketServer(path: socket.path, handlers: .init(
+            opened: { _ in },
+            line: { id, line in
+                let reply = line.contains("\"hello\"")
+                    ? #"{"id":\#((try? LampWire.decode(LampMessage.self, from: line).id) ?? 0)}"#
+                    : #"{"id":0,"error":"Could not read the message"}"#
+                box.server?.send(reply, to: id)
+            },
+            closed: { _ in }))
+        defer { box.server?.close() }
+        let lamp = LampConnection(socketPath: socket.path, identity: AgentIdentity(name: "acme-web"), launchApp: nil)
+        let reply = try await lamp.send(LampMessage(kind: .removeResource, resource: "screen"))
+        #expect(reply.id == 0)
+        #expect(reply.error != nil)
+    }
+
     @Test func statusNeverStartsTheApp() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "mtl-\(UUID().uuidString.prefix(8))")
         let lamp = LampConnection(

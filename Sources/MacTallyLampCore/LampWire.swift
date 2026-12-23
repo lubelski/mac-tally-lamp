@@ -173,6 +173,9 @@ public struct LampReply: Codable, Sendable, Equatable {
     public var notices: [ResourceNotice]?
     /// The message named a resource that is not on the list. `statuses` has the list.
     public var unknownResource: String?
+    /// The message named the resource by a short name it had earlier, before it was changed
+    /// while the app ran. `status` has its short name now. Left out otherwise.
+    public var formerKey: String?
     /// For `addResource`, `editResource`, and `removeResource` that went through: the resource
     /// as added or changed, or as it was before it was taken off.
     public var changed: Resource?

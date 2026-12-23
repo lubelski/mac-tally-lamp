@@ -284,7 +284,7 @@ public actor MCPServer {
                     let reply = try await lamp.send(.status(resource))
                     if let unknown = Self.unknown(reply) { return unknown }
                     return Self.text(ResourceWords.prefix(reply.notices) + Self.words(reply) {
-                        ResourceWords.renamedNote(asked: resource, $0.resource) + ResourceWords.status($0, now: self.clock())
+                        ResourceWords.renamedNote(reply, $0.resource) + ResourceWords.status($0, now: self.clock())
                     })
                 }
                 let reply = try await lamp.send(.status())
@@ -293,13 +293,13 @@ public actor MCPServer {
                 guard let resource, !resource.isEmpty else {
                     return Self.text(ResourceWords.refused(ListRefusal(.invalidShortName, detail: ""), fields: .mcp), isError: true)
                 }
-                return try await changeList(.add(resource, Self.change(arguments)), asked: resource)
+                return try await changeList(.add(resource, Self.change(arguments)))
             case Affordances.edit.toolName:
                 guard let resource, !resource.isEmpty else { return try await noResourceNamed() }
-                return try await changeList(.edit(resource, Self.change(arguments)), asked: resource)
+                return try await changeList(.edit(resource, Self.change(arguments)))
             case Affordances.remove.toolName:
                 guard let resource, !resource.isEmpty else { return try await noResourceNamed() }
-                return try await changeList(.remove(resource), asked: resource)
+                return try await changeList(.remove(resource))
             default:
                 return Self.text("There is no tool named \(params["name"]?.string ?? "(none)").", isError: true)
             }
@@ -323,7 +323,7 @@ public actor MCPServer {
         guard var status = first.status else { return Self.text(first.error ?? "Tally Lamp did not answer.", isError: true) }
         // Ask by the short name from here on, in case the agent gave the name people see.
         let key = status.resource.key
-        var notices = ResourceWords.prefix(first.notices) + ResourceWords.renamedNote(asked: name, status.resource)
+        var notices = ResourceWords.prefix(first.notices) + ResourceWords.renamedNote(first, status.resource)
         switch first.outcome {
         case .granted: return Self.text(notices + ResourceWords.granted(status, waited: nil, now: clock()))
         case .renewed: return Self.text(notices + ResourceWords.renewed(status, now: clock()))
@@ -379,15 +379,15 @@ public actor MCPServer {
         guard let was = before.status else { return Self.text(before.error ?? "Tally Lamp did not answer.", isError: true) }
         let after = try await lamp.send(.leave(was.resource.key))
         let notices = ResourceWords.prefix(before.notices) + ResourceWords.prefix(after.notices)
-            + ResourceWords.renamedNote(asked: name, was.resource)
+            + ResourceWords.renamedNote(before, was.resource)
         return Self.text(notices + ResourceWords.released(before: was, after: after.status ?? was, now: clock()))
     }
 
     /// Adds, changes, or removes a resource, and says what happened.
-    private func changeList(_ message: LampMessage, asked: String) async throws -> JSONValue {
+    private func changeList(_ message: LampMessage) async throws -> JSONValue {
         let reply = try await lamp.send(message)
         if let unknown = Self.unknown(reply) { return unknown }
-        let notices = ResourceWords.prefix(reply.notices)
+        let notices = ResourceWords.prefix(reply.notices) + (reply.status.map { ResourceWords.renamedNote(reply, $0.resource) } ?? "")
         if let refusal = reply.refusal {
             return Self.text(
                 notices + ResourceWords.refused(refusal, removing: message.kind == .removeResource, fields: .mcp), isError: true)
@@ -398,7 +398,7 @@ public actor MCPServer {
         }
         let words = switch message.kind {
         case .addResource: ResourceWords.added(changed)
-        case .editResource: ResourceWords.edited(changed, asked: asked)
+        case .editResource: ResourceWords.edited(changed, renamedFrom: message.change?.key == nil ? nil : (reply.formerKey ?? message.resource))
         default: ResourceWords.removed(changed)
         }
         return Self.text(notices + words)

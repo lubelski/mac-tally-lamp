@@ -55,7 +55,7 @@ func read(_ message: LampMessage) async -> LampReply {
 
 /// Adds, changes, or removes a resource, without starting the app, and prints what happened.
 /// Returns the exit code.
-func changeList(_ message: LampMessage, asked: String) async -> Int32 {
+func changeList(_ message: LampMessage) async -> Int32 {
     let reply = await read(message)
     if let unknown = reply.unknownResource {
         say(ResourceWords.unknownResource(unknown, list: reply.statuses ?? []))
@@ -71,7 +71,7 @@ func changeList(_ message: LampMessage, asked: String) async -> Int32 {
     }
     let words = switch message.kind {
     case .addResource: ResourceWords.added(changed)
-    case .editResource: ResourceWords.edited(changed, asked: asked)
+    case .editResource: ResourceWords.edited(changed, renamedFrom: message.change?.key == nil ? nil : message.resource)
     default: ResourceWords.removed(changed)
     }
     print(words)
@@ -108,13 +108,13 @@ case .status(let resource):
     exit(0)
 
 case .addResource(let resource, let change):
-    exit(await changeList(.add(resource, change), asked: resource))
+    exit(await changeList(.add(resource, change)))
 
 case .editResource(let resource, let change):
-    exit(await changeList(.edit(resource, change), asked: resource))
+    exit(await changeList(.edit(resource, change)))
 
 case .removeResource(let resource):
-    exit(await changeList(.remove(resource), asked: resource))
+    exit(await changeList(.remove(resource)))
 
 case .hold(let options):
     // Starts the app in the background when it is not running, as the MCP helper does.

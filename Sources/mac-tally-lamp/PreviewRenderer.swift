@@ -63,8 +63,9 @@ enum PreviewRenderer {
             }
         }
 
-        // Settings, each section, with the agents at work.
-        let service = Sample.agentsAtWork()
+        // Settings, each section, with the agents at work, one of which added a resource and
+        // changed another.
+        let service = Sample.agentsAtWorkChangingTheList()
         let controller = LampController(
             service: service, dataFolder: Sample.dataFolder, executablesFolder: Sample.executablesFolder,
             updater: .unavailable(), store: nil)
@@ -295,6 +296,20 @@ enum Sample {
             clock.now = at(12)
             _ = service.handle(.request("screen", purpose: "screenshot the landing page", wait: true), from: docs)
         }
+    }
+
+    /// The agents at work, where acme-web added a slot for a virtual machine and docs-site
+    /// changed what Agent browser covers, so Settings, Resources shows who changed each.
+    static func agentsAtWorkChangingTheList() -> LampService {
+        let service = agentsAtWork()
+        let web = service.claims.connections.first { $0.value.identity.client == "claude-code 2.1.0" && $0.value.identity.name == "acme-web (wt-02)" }!.key
+        let docs = service.claims.connections.first { $0.value.identity.name == "docs-site" }!.key
+        _ = service.handle(.add("mac-vm-1", ResourceChange(
+            name: "Mac VM 1", covers: "The macOS virtual machine in slot 1: starting it, installing apps on it, and driving its screen.",
+            holdLimitMinutes: 0, symbol: "desktopcomputer")), from: web)
+        _ = service.handle(.edit(agentBrowser.key, ResourceChange(
+            covers: "The headless browser agents drive from the command line, each with its own session.")), from: docs)
+        return service
     }
 
     /// Ten sessions share the Agent browser, two past its advised 8.

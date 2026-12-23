@@ -225,12 +225,12 @@ public enum ResourceWords {
             + "Like any other, request it before you use it."
     }
 
-    /// The resource was changed. `asked` is the name the agent gave for it.
-    public static func edited(_ resource: Resource, asked: String) -> String {
+    /// The resource was changed. `renamedFrom` is its short name before, when the change gave
+    /// it a new one.
+    public static func edited(_ resource: Resource, renamedFrom: String? = nil) -> String {
         var text = "Saved. \(label(resource)) (\(resource.name)) is now: \(AgentGuidance.entry(resource))"
-        if asked.caseInsensitiveCompare(resource.key) != .orderedSame,
-           asked.caseInsensitiveCompare(resource.name) != .orderedSame {
-            text += " Its short name is now \(label(resource)). The old one, `\(asked)`, reaches it until Tally Lamp restarts, but pass the new one from now on."
+        if let renamedFrom, renamedFrom != resource.key {
+            text += " Its short name is now \(label(resource)). The old one, `\(renamedFrom)`, reaches it until Tally Lamp restarts, but pass the new one from now on."
         }
         return text + " Holds and lines on it are as they were."
     }
@@ -241,7 +241,8 @@ public enum ResourceWords {
             + "The person at the Mac can add it back in Settings."
     }
 
-    /// Why a change to the list was refused. `action` says what was asked, such as "remove".
+    /// Why a change to the list was refused. `removing` says it was a removal, and `fields` whose
+    /// terms to name the fields in.
     public static func refused(_ refusal: ListRefusal, removing: Bool = false, fields: ChangeFields) -> String {
         let detail = refusal.detail ?? ""
         switch refusal.reason {
@@ -289,13 +290,11 @@ public enum ResourceWords {
     /// change it cannot.
     public static let appCannotChangeList = "Nothing changed: the running Tally Lamp is older than this helper and cannot change the list for agents. Ask the person at the Mac to update it (Check for Updates in its menu) or to make the change in Settings, Resources."
 
-    /// The agent passed a short name the resource had earlier, before it was changed. Empty
-    /// otherwise. Ends with a space.
-    public static func renamedNote(asked: String, _ resource: Resource) -> String {
-        let asked = asked.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard asked.caseInsensitiveCompare(resource.key) != .orderedSame,
-              asked.caseInsensitiveCompare(resource.name) != .orderedSame else { return "" }
-        return "`\(asked)` is now called \(label(resource)). Pass that from now on. "
+    /// The agent passed a short name the resource had earlier, before it was changed, as the
+    /// app's reply says in `formerKey`. Empty otherwise. Ends with a space.
+    public static func renamedNote(_ reply: LampReply, _ resource: Resource) -> String {
+        guard let former = reply.formerKey else { return "" }
+        return "`\(former)` is now called \(label(resource)). Pass that from now on. "
     }
 
     // MARK: Pieces

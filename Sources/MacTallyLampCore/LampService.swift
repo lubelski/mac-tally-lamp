@@ -120,6 +120,7 @@ public final class LampService {
                 reply.notices = notices(for: session)
                 return reply
             }
+            if claims.isFormerKey(name) { reply.formerKey = name }
         }
 
         switch message.kind {
