@@ -109,6 +109,13 @@ public struct LampMessage: Codable, Sendable, Equatable {
         /// Asks who holds and waits for one resource, or for every one when `resource` is left
         /// out. Also how a session reads the list.
         case status
+        /// Adds a resource with the short name `resource` and the fields in `change`. Added after
+        /// the first release: an app from before answers it with an `error` and id 0.
+        case addResource
+        /// Changes the fields in `change` on the resource named `resource`, keeping the rest.
+        case editResource
+        /// Takes the resource named `resource` off the list.
+        case removeResource
     }
 
     public var id: Int
@@ -121,10 +128,12 @@ public struct LampMessage: Codable, Sendable, Equatable {
     public var purpose: String?
     /// For `request`: join the line when someone else holds it.
     public var wait: Bool?
+    /// For `addResource` and `editResource`: the fields to set.
+    public var change: ResourceChange?
 
     public init(
         id: Int = 0, kind: Kind, identity: AgentIdentity? = nil, resource: String? = nil, purpose: String? = nil,
-        wait: Bool? = nil
+        wait: Bool? = nil, change: ResourceChange? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -132,6 +141,7 @@ public struct LampMessage: Codable, Sendable, Equatable {
         self.resource = resource
         self.purpose = purpose
         self.wait = wait
+        self.change = change
     }
 
     public static func hello(_ identity: AgentIdentity) -> LampMessage { LampMessage(kind: .hello, identity: identity) }
@@ -141,6 +151,13 @@ public struct LampMessage: Codable, Sendable, Equatable {
     public static func leave(_ resource: String) -> LampMessage { LampMessage(kind: .leave, resource: resource) }
     /// One resource, or every one when `resource` is nil.
     public static func status(_ resource: String? = nil) -> LampMessage { LampMessage(kind: .status, resource: resource) }
+    public static func add(_ resource: String, _ change: ResourceChange) -> LampMessage {
+        LampMessage(kind: .addResource, resource: resource, change: change)
+    }
+    public static func edit(_ resource: String, _ change: ResourceChange) -> LampMessage {
+        LampMessage(kind: .editResource, resource: resource, change: change)
+    }
+    public static func remove(_ resource: String) -> LampMessage { LampMessage(kind: .removeResource, resource: resource) }
 }
 
 /// The app's answer to one `LampMessage`, with the same `id`.
@@ -156,11 +173,20 @@ public struct LampReply: Codable, Sendable, Equatable {
     public var notices: [ResourceNotice]?
     /// The message named a resource that is not on the list. `statuses` has the list.
     public var unknownResource: String?
+    /// The message named the resource by a short name it had earlier, before it was changed
+    /// while the app ran. `status` has its short name now. Left out otherwise.
+    public var formerKey: String?
+    /// For `addResource`, `editResource`, and `removeResource` that went through: the resource
+    /// as added or changed, or as it was before it was taken off.
+    public var changed: Resource?
+    /// For the same messages, refused: why, and nothing changed.
+    public var refusal: ListRefusal?
     public var error: String?
 
     public init(
         id: Int, outcome: RequestOutcome? = nil, status: ResourceStatus? = nil, statuses: [ResourceStatus]? = nil,
-        notices: [ResourceNotice]? = nil, unknownResource: String? = nil, error: String? = nil
+        notices: [ResourceNotice]? = nil, unknownResource: String? = nil, changed: Resource? = nil,
+        refusal: ListRefusal? = nil, error: String? = nil
     ) {
         self.id = id
         self.outcome = outcome
@@ -168,6 +194,8 @@ public struct LampReply: Codable, Sendable, Equatable {
         self.statuses = statuses
         self.notices = notices
         self.unknownResource = unknownResource
+        self.changed = changed
+        self.refusal = refusal
         self.error = error
     }
 }

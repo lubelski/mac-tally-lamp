@@ -29,7 +29,7 @@ struct ResourcesSettingsView: View {
             }
             List(selection: $selection) {
                 ForEach(resources) { resource in
-                    ResourceRow(resource: resource) { action in
+                    ResourceRow(resource: resource, now: controller.service.now) { action in
                         perform(action, on: resource.key)
                     }
                     .tag(resource.key)
@@ -97,6 +97,8 @@ struct ResourcesSettingsView: View {
     }
 
     private func add(_ resource: Resource) {
+        var resource = resource
+        resource.lastChange = nil
         controller.setResources(resources + [resource])
         selection = resource.key
     }
@@ -108,14 +110,21 @@ struct ResourcesSettingsView: View {
         if selection == key { selection = nil }
     }
 
+    /// Saves the sheet. A resource the person changed is theirs again, so the line saying which
+    /// agent last changed it goes. A short name the person changed keeps its holders and line,
+    /// which carry over to the new one.
     private func save(_ resource: Resource, replacing: String?) {
         var list = resources
+        var resource = resource
         if let replacing, let index = list.firstIndex(where: { $0.key == replacing }) {
+            if !resource.hasSameSettings(as: list[index]) { resource.lastChange = nil }
             list[index] = resource
         } else {
+            resource.lastChange = nil
             list.append(resource)
         }
-        controller.setResources(list)
+        let renamed = replacing.flatMap { $0 == resource.key ? nil : [$0: resource.key] } ?? [:]
+        controller.setResources(list, renamed: renamed)
         selection = resource.key
     }
 }
@@ -136,10 +145,13 @@ struct ResourceRowMenuItems: View {
     }
 }
 
-/// One resource in the list: its colour, its name, and a grey line with its short name and hold
-/// limit, then the ellipsis menu.
+/// One resource in the list: its colour, its name, a grey line with its short name and hold
+/// limit, and, when an agent or a script made the last change, a grey line saying which and
+/// when, then the ellipsis menu.
 struct ResourceRow: View {
     let resource: Resource
+    /// For the day in the line saying who last changed it.
+    var now: Date = Date()
     let perform: (ResourceRowAction) -> Void
 
     var body: some View {
@@ -153,6 +165,13 @@ struct ResourceRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                if let change = resource.lastChange {
+                    Text(PanelText.lastChange(change, now: now))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Menu {

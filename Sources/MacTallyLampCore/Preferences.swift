@@ -42,18 +42,30 @@ public enum ResourceStore {
     /// returned. A list that cannot be read is left in place, and the defaults are used until
     /// the person saves a new one.
     public static func load(_ defaults: UserDefaults = .standard) -> [Resource] {
-        guard let data = defaults.data(forKey: key) else {
+        guard let data = storedData(defaults) else {
             save(Resource.defaults, to: defaults)
             return Resource.defaults
         }
-        return (try? JSONDecoder().decode([Resource].self, from: data)) ?? Resource.defaults
+        return decode(data) ?? Resource.defaults
     }
 
     /// The list as stored, without writing anything, or nil when none is stored or it cannot
     /// be read. For the MCP helper, which reads the app's list but never changes it.
     public static func stored(_ defaults: UserDefaults) -> [Resource]? {
-        guard let data = defaults.data(forKey: key) else { return nil }
-        return try? JSONDecoder().decode([Resource].self, from: data)
+        storedData(defaults).flatMap(decode)
+    }
+
+    /// The stored list's bytes: the data the app writes, or JSON written as a string, as
+    /// `defaults write dev.lubelski.mac-tally-lamp Resources '[...]'` leaves it. Nil when
+    /// neither is there. The running app compares these to notice a change made outside it.
+    public static func storedData(_ defaults: UserDefaults) -> Data? {
+        if let data = defaults.data(forKey: key) { return data }
+        return defaults.string(forKey: key).map { Data($0.utf8) }
+    }
+
+    /// The list in `data`, or nil when it cannot be read.
+    public static func decode(_ data: Data) -> [Resource]? {
+        try? JSONDecoder().decode([Resource].self, from: data)
     }
 
     /// The list the app has, read from its preferences by another process, such as the MCP
@@ -65,9 +77,12 @@ public enum ResourceStore {
         return defaults.flatMap(stored) ?? Resource.defaults
     }
 
-    public static func save(_ resources: [Resource], to defaults: UserDefaults = .standard) {
-        guard let data = try? JSONEncoder().encode(resources) else { return }
+    /// Writes the list, and returns the bytes written, or nil when it could not be encoded.
+    @discardableResult
+    public static func save(_ resources: [Resource], to defaults: UserDefaults = .standard) -> Data? {
+        guard let data = try? JSONEncoder().encode(resources) else { return nil }
         defaults.set(data, forKey: key)
+        return data
     }
 }
 

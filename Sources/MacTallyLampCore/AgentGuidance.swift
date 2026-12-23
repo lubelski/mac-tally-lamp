@@ -24,7 +24,8 @@ public enum AgentGuidance {
         "While others wait, your hold lapses after the resource's limit. During long work, call request_resource again to renew it.",
         "When the person at the Mac asks you to finish with a resource, wrap up and release it soon. They can take it from you.",
         "Waiting for one resource while you hold another can leave two agents each waiting for the other. If a wait runs long, let go of what you hold and ask again later.",
-        "The list above is as it was when you connected. The person at the Mac can change it, so call list_resources for a fresh copy with who holds each now.",
+        "When something agents take turns with is missing from the list, add it with add_resource. Change one with edit_resource, or take one that is gone off with remove_resource. The person at the Mac sees each change with your name. You cannot remove a resource, or change its short name, while someone else holds it or waits for it.",
+        "The list above is as it was when you connected. The person at the Mac and other agents can change it, so call list_resources for a fresh copy with who holds each now.",
     ]
 
     /// How long an agent keeps a resource while others wait, as a sentence.

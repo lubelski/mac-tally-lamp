@@ -57,6 +57,16 @@ public enum JSONValue: Codable, Sendable, Hashable {
         }
     }
 
+    /// True or false. The strings "true" and "false" count, as for `int`.
+    public var boolValue: Bool? {
+        switch self {
+        case .bool(let value): value
+        case .string("true"): true
+        case .string("false"): false
+        default: nil
+        }
+    }
+
     public static func parse(_ line: String) throws -> JSONValue {
         try JSONDecoder().decode(JSONValue.self, from: Data(line.utf8))
     }

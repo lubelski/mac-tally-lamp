@@ -76,7 +76,8 @@ public enum Notice: String, Codable, Sendable, Equatable {
     /// The person at the Mac turned on Do Not Disturb and asks the agent to finish. The agent
     /// still holds the resource.
     case askedToFinish
-    /// The person at the Mac took the resource off the list.
+    /// The resource was taken off the list, in Settings or from outside the app. An agent cannot
+    /// take off one that someone else holds or waits for.
     case resourceRemoved
 }
 
@@ -205,6 +206,10 @@ public struct ResourceClaims: Sendable, Equatable {
     public private(set) var connections: [ConnectionID: Connection] = [:]
     public private(set) var resources: [Resource]
     public private(set) var turns: [String: ResourceTurn] = [:]
+    /// Short names that were changed while the app ran, each to the short name it has now, so
+    /// an agent that holds a resource under its old short name can still renew and release it.
+    /// Kept in memory only, like the holds.
+    public private(set) var formerKeys: [String: String] = [:]
     private var notices: [ConnectionID: [ResourceNotice]] = [:]
     /// The session for each session key in use.
     private var keyed: [String: SessionID] = [:]
@@ -227,9 +232,19 @@ public struct ResourceClaims: Sendable, Equatable {
     }
 
     /// The resource an agent means by `name`: its short name, or else its short name or the name
-    /// people see in any case.
+    /// people see in any case, or else a short name it had earlier while the app ran.
     public func resolve(_ name: String) -> Resource? {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return resolveCurrent(name) ?? formerKeys[name.lowercased()].flatMap(resource)
+    }
+
+    /// Whether `name` reaches a resource only as a short name it had earlier.
+    public func isFormerKey(_ name: String) -> Bool {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return resolveCurrent(name) == nil && formerKeys[name.lowercased()].flatMap(resource) != nil
+    }
+
+    private func resolveCurrent(_ name: String) -> Resource? {
         if let exact = resource(name) { return exact }
         return resources.first {
             $0.key.caseInsensitiveCompare(name) == .orderedSame || $0.name.caseInsensitiveCompare(name) == .orderedSame
@@ -240,20 +255,34 @@ public struct ResourceClaims: Sendable, Equatable {
         turns[key] ?? ResourceTurn()
     }
 
-    /// Replaces the list, as the person at the Mac edits it. A resource that goes off the list
-    /// drops its holders and line, and the agents in them are told. One that becomes shared
-    /// goes to everyone in its line. Short names must be unique, and only the first of a
+    /// Replaces the list, as the person at the Mac edits it, or as an agent's change leaves it.
+    /// A resource that goes off the list drops its holders and line, and the agents in them are
+    /// told, except those of `quiet`, the session that took it off itself. One that becomes
+    /// shared goes to everyone in its line. Short names must be unique, and only the first of a
     /// repeated one is kept.
-    public mutating func setResources(_ list: [Resource], now: Date) {
+    ///
+    /// `renamed` maps a short name to the one it changed to. Its holders and line carry over to
+    /// the new short name, and the old one keeps reaching it while the app runs.
+    public mutating func setResources(
+        _ list: [Resource], renamed: [String: String] = [:], quiet: SessionID? = nil, now: Date
+    ) {
         let list = Self.unique(list)
         let kept = Set(list.map(\.key))
+        for (old, new) in renamed where old != new && kept.contains(new) && !kept.contains(old) {
+            if turns[new] == nil, let turn = turns.removeValue(forKey: old) { turns[new] = turn }
+            if beforeAll?[new] == nil, let was = beforeAll?.removeValue(forKey: old) { beforeAll?[new] = was }
+            for (former, current) in formerKeys where current == old { formerKeys[former] = new }
+            formerKeys[old] = new
+        }
         for key in turns.keys where !kept.contains(key) {
             let turn = turn(key)
-            for hold in turn.holds { notify(hold.connections, key, .resourceRemoved) }
-            for waiter in turn.waiting { notify(waiter.connections, key, .resourceRemoved) }
+            for hold in turn.holds where hold.session != quiet { notify(hold.connections, key, .resourceRemoved) }
+            for waiter in turn.waiting where waiter.session != quiet { notify(waiter.connections, key, .resourceRemoved) }
             turns[key] = nil
             beforeAll?[key] = nil
         }
+        // A short name back on the list is itself again, and one whose resource went is gone.
+        formerKeys = formerKeys.filter { !kept.contains($0.key) && kept.contains($0.value) }
         resources = list
         for resource in list {
             guard var turn = turns[resource.key] else { continue }

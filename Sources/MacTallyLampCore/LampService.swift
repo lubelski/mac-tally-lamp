@@ -21,6 +21,9 @@ public final class LampService {
 
     /// Called after every change, for what cannot observe: the lamp's panel, the updater.
     @ObservationIgnored public var onChange: (() -> Void)?
+    /// Called with the list after every change to it, from Settings, an agent, or a script, so
+    /// the app keeps it at once. Not called for a list read back from the store.
+    @ObservationIgnored public var onListChange: (([Resource]) -> Void)?
 
     @ObservationIgnored private let clock: @Sendable () -> Date
     @ObservationIgnored private var server: LineSocketServer?
@@ -98,13 +101,18 @@ public final class LampService {
     /// Answers one message from a connection. Called for each line from the socket, and by
     /// tests.
     public func handle(_ message: LampMessage, from session: ConnectionID) -> LampReply {
-        defer { changed() }
+        let listBefore = claims.resources
+        defer {
+            if claims.resources != listBefore { onListChange?(claims.resources) }
+            changed()
+        }
         claims.expireHolds(now: now)
         var reply = LampReply(id: message.id)
 
-        // Every kind but `hello` may name a resource. One not on the list is an error.
+        // Every kind but `hello` and `addResource` may name a resource. One not on the list is an
+        // error.
         var resource: Resource?
-        if message.kind != .hello, let name = message.resource {
+        if message.kind != .hello, message.kind != .addResource, let name = message.resource {
             resource = claims.resolve(name)
             if resource == nil {
                 reply.unknownResource = name
@@ -112,6 +120,7 @@ public final class LampService {
                 reply.notices = notices(for: session)
                 return reply
             }
+            if claims.isFormerKey(name) { reply.formerKey = name }
         }
 
         switch message.kind {
@@ -134,6 +143,24 @@ public final class LampService {
                 reply.status = claims.status(of: resource.key, for: session)
             } else {
                 reply.statuses = claims.statuses(for: session)
+            }
+        case .addResource, .editResource, .removeResource:
+            guard let name = message.resource else {
+                reply.error = "The \(message.kind.rawValue) message needs a resource."
+                return reply
+            }
+            let result: Result<Resource, ListRefusal> = switch message.kind {
+            case .addResource: claims.addResource(name, message.change ?? ResourceChange(), by: session, now: now)
+            case .editResource: claims.editResource(resource?.key ?? name, message.change ?? ResourceChange(), by: session, now: now)
+            default: claims.removeResource(resource?.key ?? name, by: session, now: now)
+            }
+            switch result {
+            case .success(let changed):
+                reply.changed = changed
+                if message.kind != .removeResource { reply.status = claims.status(of: changed.key, for: session) }
+            case .failure(let refusal):
+                reply.refusal = refusal
+                if let key = resource?.key { reply.status = claims.status(of: key, for: session) }
             }
         }
         reply.notices = notices(for: session)
@@ -160,8 +187,19 @@ public final class LampService {
 
     // MARK: The list
 
-    /// Replaces the list of resources, as the person at the Mac edits it in Settings.
-    public func setResources(_ resources: [Resource]) {
+    /// Replaces the list of resources, as the person at the Mac edits it in Settings. `renamed`
+    /// maps a short name the person changed to its new one, so its holders and line carry over.
+    public func setResources(_ resources: [Resource], renamed: [String: String] = [:]) {
+        let before = claims.resources
+        claims.setResources(resources, renamed: renamed, now: now)
+        if claims.resources != before { onListChange?(claims.resources) }
+        changed()
+    }
+
+    /// Takes the list as it was found in the store, changed outside the app, such as by
+    /// `defaults write`. Holds and lines on the resources that stay are kept. A short name that
+    /// changed reads as one resource taken off and another added, since nothing says otherwise.
+    public func reloadResources(_ resources: [Resource]) {
         claims.setResources(resources, now: now)
         changed()
     }

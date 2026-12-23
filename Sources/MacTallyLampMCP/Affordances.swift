@@ -32,7 +32,8 @@ public struct Affordance: Sendable, Equatable {
         return nil
     }
 
-    /// The command's verb, when it is one of its own.
+    /// The command's verb, when it is one of its own. A verb may be two words, such as
+    /// `resource add`.
     public var verb: String? {
         if case .verb(let name) = command { return name }
         return nil
@@ -62,7 +63,19 @@ public enum Affordances {
         summary: "Prints what an agent reads when it connects: the resources and the rules.",
         mcp: .instructions, command: .verb("guidance"))
 
-    public static let all: [Affordance] = [list, request, release, status, guidance]
+    public static let add = Affordance(
+        summary: "Adds a resource to the list, which the person at the Mac sees at once with who added it.",
+        mcp: .tool("add_resource"), command: .verb("resource add"))
+
+    public static let edit = Affordance(
+        summary: "Changes some fields of a resource and keeps the rest. Its short name cannot change while someone else holds it or waits for it.",
+        mcp: .tool("edit_resource"), command: .verb("resource edit"))
+
+    public static let remove = Affordance(
+        summary: "Takes a resource off the list, unless someone else holds it or waits for it.",
+        mcp: .tool("remove_resource"), command: .verb("resource remove"))
+
+    public static let all: [Affordance] = [list, request, release, status, guidance, add, edit, remove]
 
     /// The MCP tools' names, in table order.
     public static var toolNames: [String] { all.compactMap(\.toolName) }

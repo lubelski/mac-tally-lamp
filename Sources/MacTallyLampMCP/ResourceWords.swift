@@ -70,7 +70,8 @@ public enum ResourceWords {
             let shared = AgentGuidance.sharing(resource).map { $0 + " " } ?? ""
             return "- \(label(resource)) (\(resource.name)): \(resource.covers) \(shared)\(keeps) Now: \(summary(status))"
         }
-        return "The resources on this Mac, by the short name to pass:\n" + rows.joined(separator: "\n")
+        return "The resources on this Mac now, by the short name to pass. The person at the Mac and agents can change the list, so this can differ from the one in your instructions:\n"
+            + rows.joined(separator: "\n")
             + "\nCall request_resource with the short name before you use one."
     }
 
@@ -155,10 +156,10 @@ public enum ResourceWords {
 
     /// The agent named a resource that is not on the list.
     public static func unknownResource(_ name: String, list: [ResourceStatus]) -> String {
-        let asked = "There is no resource named \u{201C}\(name)\u{201D}."
+        let asked = "There is no resource named \u{201C}\(name)\u{201D}. The list may have changed since you connected."
         guard !list.isEmpty else { return asked + " " + emptyList }
         let names = list.map { label($0.resource) }.joined(separator: ", ")
-        return asked + " The resources are \(names). Call list_resources to see what each covers."
+        return asked + " The resources now are \(names). Call list_resources for a fresh copy with what each covers."
     }
 
     /// The agent called a tool that needs a resource without naming one.
@@ -182,13 +183,118 @@ public enum ResourceWords {
         case .removedByOperator: "The person at the Mac took you out of the line for \(it)."
         case .holdLapsed: "Your hold on \(it) lapsed: others were waiting and you did not renew it in time."
         case .askedToFinish: "The person at the Mac turned on Do Not Disturb for \(it), and asks you to finish with it. You still hold it."
-        case .resourceRemoved: "The person at the Mac took \(it) off the list. You no longer hold it or wait for it."
+        case .resourceRemoved: "\(it) was taken off the list of resources. You no longer hold it or wait for it."
         }
     }
 
     /// The notices as sentences to put before an answer, each followed by a space.
     public static func prefix(_ notices: [ResourceNotice]?) -> String {
         (notices ?? []).map { notice($0) + " " }.joined()
+    }
+
+    // MARK: Changing the list
+
+    /// What the words call each field an agent or a script can set: the MCP tools' argument
+    /// names, or the command's options.
+    public enum ChangeFields: Sendable {
+        case mcp
+        case command
+
+        func newShortName() -> String { self == .mcp ? "new_short_name" : "--short-name" }
+        func name() -> String { self == .mcp ? "name" : "--name" }
+        func covers() -> String { self == .mcp ? "covers" : "--covers" }
+        func holdLimit() -> String { self == .mcp ? "hold_limit_minutes" : "--hold-limit" }
+        func symbol() -> String { self == .mcp ? "symbol" : "--symbol" }
+        func shared() -> String { self == .mcp ? "shared" : "--shared" }
+        func advised() -> String { self == .mcp ? "advised_holders" : "--advised" }
+        func noneValue() -> String { self == .mcp ? "0" : "none" }
+        func listCall() -> String { self == .mcp ? "list_resources" : "mac-tally-lamp-ctl list" }
+        func editCall() -> String { self == .mcp ? "edit_resource" : "mac-tally-lamp-ctl resource edit" }
+        func all() -> String {
+            [newShortName(), name(), covers(), "shows", holdLimit(), symbol(), shared(), advised()]
+                .map { self == .mcp ? $0 : ($0.hasPrefix("--") ? $0 : "--" + $0) }
+                .joined(separator: ", ")
+        }
+    }
+
+    /// The resource was added.
+    public static func added(_ resource: Resource) -> String {
+        "Added \(label(resource)) (\(resource.name)) to the list: \(AgentGuidance.entry(resource)) "
+            + "The person at the Mac sees it in Settings and the panel now, with your name beside it. "
+            + "Agents that connect from now on find it in their instructions, and agents already connected see it in list_resources. "
+            + "Like any other, request it before you use it."
+    }
+
+    /// The resource was changed. `renamedFrom` is its short name before, when the change gave
+    /// it a new one.
+    public static func edited(_ resource: Resource, renamedFrom: String? = nil) -> String {
+        var text = "Saved. \(label(resource)) (\(resource.name)) is now: \(AgentGuidance.entry(resource))"
+        if let renamedFrom, renamedFrom != resource.key {
+            text += " Its short name is now \(label(resource)). The old one, `\(renamedFrom)`, reaches it until Tally Lamp restarts, but pass the new one from now on."
+        }
+        return text + " Holds and lines on it are as they were."
+    }
+
+    /// The resource was taken off the list.
+    public static func removed(_ resource: Resource) -> String {
+        "Took \(label(resource)) (\(resource.name)) off the list. If you held it or waited for it, you no longer do. "
+            + "The person at the Mac can add it back in Settings."
+    }
+
+    /// Why a change to the list was refused. `removing` says it was a removal, and `fields` whose
+    /// terms to name the fields in.
+    public static func refused(_ refusal: ListRefusal, removing: Bool = false, fields: ChangeFields) -> String {
+        let detail = refusal.detail ?? ""
+        switch refusal.reason {
+        case .inUse:
+            let it = "`\(detail)`"
+            var who: [String] = []
+            if let holders = refusal.holders, !holders.isEmpty {
+                who.append("\(capitalized(holders.joined(separator: " and "))) \(holders.count > 1 ? "hold" : "holds") it")
+            }
+            if let waiting = refusal.waiting, !waiting.isEmpty {
+                who.append("\(waiting.joined(separator: " and ")) \(waiting.count > 1 ? "are" : "is") waiting for it")
+            }
+            let what = removing ? "take \(it) off the list" : "change its short name"
+            return "Nothing changed: \(who.joined(separator: ", and ")), so you cannot \(what) now. "
+                + "Ask whoever holds it to release it, or try again once it is free. Other fields can be changed while it is held. "
+                + "The person at the Mac can still change it in Settings."
+        case .invalidShortName:
+            return "Nothing changed: \u{201C}\(detail)\u{201D} cannot be a short name. Use lower-case letters and digits, with single hyphens between words, up to \(ResourceLimits.shortNameLength) characters, such as `mac-vm-1`."
+        case .shortNameTaken:
+            return "Nothing changed: another resource already has the short name `\(detail)`. Pick another, or call \(fields.editCall()) to change that one."
+        case .missingName:
+            return "Nothing changed: a resource needs a name people see, such as \u{201C}Mac VM 1\u{201D}. Pass \(fields.name())."
+        case .missingCovers:
+            return "Nothing changed: a resource needs \(fields.covers()), one line telling agents what holding it covers, such as \u{201C}The macOS virtual machine in slot 1: starting it, installing apps on it, and driving its screen.\u{201D}"
+        case .tooLong:
+            let limit = detail == "name" ? ResourceLimits.nameLength : ResourceLimits.coversLength
+            let field = detail == "name" ? fields.name() : fields.covers()
+            return "Nothing changed: \(field) is too long. It takes at most \(limit) characters."
+        case .unknownSymbol:
+            return "Nothing changed: \u{201C}\(detail)\u{201D} is not a symbol Tally Lamp offers. Use one of: \(Resource.symbolChoices.joined(separator: ", "))."
+        case .invalidHoldLimit:
+            return "Nothing changed: \(fields.holdLimit()) takes \(fields.noneValue()) for no limit, or \(ResourceLimits.holdLimitMinutes.lowerBound) to \(ResourceLimits.holdLimitMinutes.upperBound) minutes, not \(detail)."
+        case .invalidAdvisedHolders:
+            return "Nothing changed: \(fields.advised()) is for a shared resource only (set \(fields.shared()) too), and takes \(fields.noneValue()) for no number, or \(ResourceLimits.advisedHolders.lowerBound) to \(ResourceLimits.advisedHolders.upperBound)."
+        case .listFull:
+            return "Nothing changed: the list already has \(ResourceLimits.listSize) resources, the most it holds. Ask the person at the Mac which to take off."
+        case .nothingToChange:
+            return "Nothing changed: say what to change, with any of \(fields.all())."
+        case .other:
+            return "Nothing changed: Tally Lamp refused the change\(detail.isEmpty ? "" : " to `\(detail)`"). Call \(fields.listCall()) to see the list as it is now."
+        }
+    }
+
+    /// The app could not read a message to change the list, as an app from before agents could
+    /// change it cannot.
+    public static let appCannotChangeList = "Nothing changed: the running Tally Lamp is older than this helper and cannot change the list for agents. Ask the person at the Mac to update it (Check for Updates in its menu) or to make the change in Settings, Resources."
+
+    /// The agent passed a short name the resource had earlier, before it was changed, as the
+    /// app's reply says in `formerKey`. Empty otherwise. Ends with a space.
+    public static func renamedNote(_ reply: LampReply, _ resource: Resource) -> String {
+        guard let former = reply.formerKey else { return "" }
+        return "`\(former)` is now called \(label(resource)). Pass that from now on. "
     }
 
     // MARK: Pieces

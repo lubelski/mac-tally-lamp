@@ -21,10 +21,28 @@ public enum ResourceLook: String, Codable, Sendable, CaseIterable, Comparable {
     }
 }
 
+/// Who last added or changed a resource from outside Settings: an agent through MCP or a script
+/// through `mac-tally-lamp-ctl`. Settings, Resources shows it under the row.
+public struct ResourceChangeRecord: Codable, Sendable, Equatable, Hashable {
+    /// The session's name, as the panel shows it, such as `acme-web (wt-02)`.
+    public var by: String
+    public var at: Date
+    /// True when that change added the resource. Left out for an edit.
+    public var added: Bool?
+
+    public init(by: String, at: Date, added: Bool = false) {
+        self.by = by
+        self.at = at
+        self.added = added ? true : nil
+    }
+
+    public var wasAdded: Bool { added == true }
+}
+
 /// One thing on this Mac that parties take turns with, such as the screen, sound, a browser an
 /// agent drives, or a phone plugged in for testing. Most are one at a time. A shared one can be
-/// held by several sessions at once. Only the person at the Mac changes the list, in Settings.
-/// Agents read it.
+/// held by several sessions at once. The person at the Mac changes the list in Settings, and
+/// agents and scripts through the running app (see `ResourceChange`).
 public struct Resource: Codable, Sendable, Equatable, Hashable, Identifiable {
     /// The short name agents pass, such as `screen` or `pixel-phone`.
     public var key: String
@@ -43,12 +61,16 @@ public struct Resource: Codable, Sendable, Equatable, Hashable, Identifiable {
     /// For a shared resource, how many sessions should hold it at once, or nil for no number.
     /// Advisory: a request past it is still granted, and told it is over.
     public var advisedHolders: Int?
+    /// Who last added or changed it, when that was an agent or a script. Nil when the person at
+    /// the Mac made the last change, or for a list saved before agents could change it.
+    public var lastChange: ResourceChangeRecord?
 
     public var id: String { key }
 
     public init(
         key: String, name: String, covers: String, shows: ResourceLook, holdLimitMinutes: Int?,
-        symbol: String = Resource.fallbackSymbol, shared: Bool = false, advisedHolders: Int? = nil
+        symbol: String = Resource.fallbackSymbol, shared: Bool = false, advisedHolders: Int? = nil,
+        lastChange: ResourceChangeRecord? = nil
     ) {
         self.key = key
         self.name = name
@@ -58,10 +80,19 @@ public struct Resource: Codable, Sendable, Equatable, Hashable, Identifiable {
         self.symbol = symbol
         self.shared = shared
         self.advisedHolders = advisedHolders
+        self.lastChange = lastChange
     }
 
     private enum CodingKeys: String, CodingKey {
-        case key, name, covers, shows, holdLimitMinutes, symbol, shared, advisedHolders
+        case key, name, covers, shows, holdLimitMinutes, symbol, shared, advisedHolders, lastChange
+    }
+
+    /// The same resource apart from who last changed it.
+    public func hasSameSettings(as other: Resource) -> Bool {
+        var a = self, b = other
+        a.lastChange = nil
+        b.lastChange = nil
+        return a == b
     }
 
     /// Whether `count` sessions holding it is past its advised number.
@@ -83,6 +114,8 @@ public struct Resource: Codable, Sendable, Equatable, Hashable, Identifiable {
         // A list saved before shared resources is one at a time throughout.
         shared = try container.decodeIfPresent(Bool.self, forKey: .shared) ?? false
         advisedHolders = shared ? try container.decodeIfPresent(Int.self, forKey: .advisedHolders) : nil
+        // Optional, and a record that cannot be read is dropped rather than losing the resource.
+        lastChange = try? container.decodeIfPresent(ResourceChangeRecord.self, forKey: .lastChange)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -95,6 +128,7 @@ public struct Resource: Codable, Sendable, Equatable, Hashable, Identifiable {
         try container.encode(symbol, forKey: .symbol)
         try container.encode(shared, forKey: .shared)
         if shared { try container.encodeIfPresent(advisedHolders, forKey: .advisedHolders) }
+        try container.encodeIfPresent(lastChange, forKey: .lastChange)
     }
 
     /// The symbol a resource gets when none was chosen: a plain filled circle.
